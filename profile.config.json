@@ -1,0 +1,27 @@
+{
+  "username": "thebedroomprogrammer",
+  "name": "Arpit Dubey",
+  "greeting": "hey there, I'm",
+  "tagline": "Full stack engineer at Dock",
+  "status": "Building at Dock",
+  "website": "arpitdubey.com",
+  "instagram": "byarpitd",
+  "linkedin": "thebedroomprogrammer",
+  "company": "Dock",
+  "timezone": "IST",
+  "nowBuilding": null,
+  "ticker": [
+    "full stack engineer",
+    "building at Dock",
+    "{contributions} contributions this year",
+    "{streak}-day streak",
+    "based in India",
+    "on GitHub since {since}"
+  ],
+  "stack": ["TypeScript", "React", "Node.js", "Elixir", "Python", "Postgres", "AWS"],
+  "featuredRepos": [
+    "stream-deck-agent",
+    "compiler-using-hackerrank-api",
+    "Lowkey-Multiplayer"
+  ]
+}

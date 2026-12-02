@@ -1,0 +1,14 @@
+{
+  "name": "bento-profile",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "widgets": "node scripts/widgets.mjs",
+    "demo": "node scripts/widgets.mjs --demo",
+    "orbit": "node scripts/generate.mjs"
+  },
+  "dependencies": {
+    "jpeg-js": "0.4.4",
+    "pngjs": "7.0.0"
+  }
+}
