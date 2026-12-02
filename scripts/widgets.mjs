@@ -47,7 +47,8 @@ async function liveData() {
   const featured = (config.featuredRepos?.length ? config.featuredRepos.map((n) => byName[n.toLowerCase()]) : [...repos].sort((a, b) => b.stargazers_count - a.stargazers_count))
     .filter(Boolean).slice(0, 3)
     .map((r) => ({ name: r.name, description: r.description, language: r.language, stars: r.stargazers_count, pushedAt: r.pushed_at }));
-  const last = repos[0];
+  // Skip the profile repo itself: the daily refresh commits would keep it on top.
+  const last = repos.find((r) => r.name.toLowerCase() !== config.username.toLowerCase() && !r.fork) || repos[0];
   const buf = Buffer.from(await (await fetch(`${u.avatarUrl}${u.avatarUrl.includes("?") ? "&" : "?"}s=200`)).arrayBuffer());
   const mime = buf[0] === 0x89 ? "image/png" : "image/jpeg";
   return {
