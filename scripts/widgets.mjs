@@ -253,8 +253,8 @@ function layoutFor(name) {
   if (name === "alt") {
     const a1 = y0 + PROF + LBL, a2 = a1 + HEAT + LBL, a3 = a2 + SMALL + LBL, dock = a3 + SMALL + LBL + 8;
     return {
-      H: dock + DOCK + 4, repoH: SMALL,
-      at: { profile: [0, y0], heatmap: [0, a1], total: [0, a2], rings: [cx(1), a2], music: [cx(2), a2], repos: [0, a3], peak: [cx(2), a3], stack: [cx(3), a3], dock: [0, dock] },
+      H: dock + DOCK + 4, repoH: SMALL, musicW: W,
+      at: { profile: [0, y0], heatmap: [0, a1], total: [0, a2], rings: [cx(1), a2], peak: [cx(2), a2], stack: [cx(3), a2], music: [0, a3], dock: [0, dock] },
     };
   }
   return {
@@ -478,7 +478,7 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
 
   // ===== Music: now shipping, album art = last 49 days (2x1) =====
   {
-    const w = span(2), h = SMALL;
+    const w = LAY.musicW || span(2), h = SMALL;
     const grid = days.slice(-49);
     const gmax = Math.max(...grid.map((d) => d.count), 1);
     const cell = 86 / 7;
