@@ -11,6 +11,7 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEMO = process.argv.includes("--demo");
+const LEVELS = ["NONE", "FIRST_QUARTILE", "SECOND_QUARTILE", "THIRD_QUARTILE", "FOURTH_QUARTILE"];
 const ONLY = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",");
 const config = DEMO
   ? {
@@ -34,7 +35,7 @@ async function liveData() {
       query: `query($login:String!){ user(login:$login){ name createdAt avatarUrl location
         repositories(privacy:PUBLIC){ totalCount }
         contributionsCollection{ contributionCalendar{ totalContributions
-          weeks{ contributionDays{ date contributionCount weekday } } } } } }`,
+          weeks{ contributionDays{ date contributionCount weekday contributionLevel } } } } } }`,
       variables: { login: config.username },
     }),
   });
@@ -54,7 +55,7 @@ async function liveData() {
   return {
     name: config.name || u.name, login: config.username, location: config.location || u.location,
     createdAt: u.createdAt, publicRepos: u.repositories.totalCount,
-    weeks: u.contributionsCollection.contributionCalendar.weeks.map((w) => w.contributionDays.map((d) => ({ date: d.date, count: d.contributionCount, weekday: d.weekday }))),
+    weeks: u.contributionsCollection.contributionCalendar.weeks.map((w) => w.contributionDays.map((d) => ({ date: d.date, count: d.contributionCount, weekday: d.weekday, level: LEVELS.indexOf(d.contributionLevel) }))),
     total: u.contributionsCollection.contributionCalendar.totalContributions,
     repos: featured,
     now: config.nowBuilding || { name: last?.name ?? "something new", description: last?.description ?? "", pushedAt: last?.pushed_at },
@@ -96,6 +97,11 @@ const data = DEMO ? demoData() : await liveData();
 
 // ---------- stats ----------
 const days = data.weeks.flat();
+{
+  // Demo data has no levels; derive them like GitHub does, relative to the busiest day.
+  const top = Math.max(...days.map((d) => d.count), 1);
+  for (const d of days) if (!(d.level >= 0)) d.level = d.count ? Math.min(4, Math.ceil((d.count / top) * 4)) : 0;
+}
 let streak = 0;
 for (let i = days.length - 1; i >= 0; i--) {
   if (days[i].count > 0) streak++;
@@ -611,14 +617,14 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
     const w = W, h = HEAT;
     const left = 56, right = w - 20, top = 78;
     const nW = data.weeks.length, cell = (right - left) / nW, sz = n1(cell - 3);
-    const q = [0.25, 0.5, 0.75].map((f) => nonzero[Math.floor(f * (nonzero.length - 1))] || 1);
-    const lvl = (c) => (c === 0 ? 0 : c <= q[0] ? 1 : c <= q[1] ? 2 : c <= q[2] ? 3 : 4);
-    const op = [0, 0.32, 0.55, 0.78, 1];
-    const sq = (x, y, l, s = sz) => `<rect x="${n1(x)}" y="${n1(y)}" width="${s}" height="${s}" rx="${n1(s * 0.24)}" fill="${l ? SYS.green : t.track}"${l ? ` fill-opacity="${op[l]}"` : ""}/>`;
+    // GitHub's own contribution colors, so the grid matches your real graph.
+    const pal = t.night ? ["#2A2C31", "#033A16", "#196C2E", "#2EA043", "#56D364"] : ["#EFF2F5", "#ACEEBB", "#4AC26B", "#2DA44E", "#116329"];
+    const op = pal;
+    const sq = (x, y, l, s = sz) => `<rect x="${n1(x)}" y="${n1(y)}" width="${s}" height="${s}" rx="${n1(s * 0.24)}" fill="${pal[l]}"/>`;
     let cells = "", months = "", lastM = "", todayXY = null;
     data.weeks.forEach((wk, wi) => {
       const x = left + wi * cell;
-      cells += `<g class="fade" style="animation-delay:${wi * 16}ms">${wk.map((d) => sq(x, top + d.weekday * cell, lvl(d.count))).join("")}</g>`;
+      cells += `<g class="fade" style="animation-delay:${wi * 16}ms">${wk.map((d) => sq(x, top + d.weekday * cell, d.level)).join("")}</g>`;
       const m = wk[0].date.slice(0, 7);
       if (m !== lastM) { if (lastM && wi < nW - 2) months += `<text x="${n1(x)}" y="${top - 10}" font-size="11.5" fill="${t.sub}">${utc(wk[0].date + "T12:00:00Z", { month: "short" })}</text>`; lastM = m; }
       if (wi === nW - 1) { const d = wk[wk.length - 1]; todayXY = [x + sz / 2, top + d.weekday * cell + sz / 2]; }
