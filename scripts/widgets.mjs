@@ -223,7 +223,7 @@ const ISLAND = 56, TOP = ISLAND + 20;
 const SMALL = 150, WIDE = 176;
 const rowY = [TOP, TOP + SMALL + LBL, TOP + 2 * (SMALL + LBL), TOP + 2 * (SMALL + LBL) + WIDE + LBL, TOP + 3 * (SMALL + LBL) + WIDE + LBL];
 const H = rowY[4] + SMALL + LBL - 4;
-const DOCK = 96, PROF = 320, HEAT = 214;
+const DOCK = 96, PROF = 260, HEAT = 214;
 
 const FONT = `-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'Inter', Helvetica, Arial, sans-serif`;
 const MONO = `ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace`;
@@ -577,13 +577,13 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
 
   // ===== Profile (full width, alt layout) =====
   {
-    const w = W, h = PROF, ar = 112, acx = 36 + ar + 7, acy = h / 2;
+    const w = W, h = PROF, ar = 92, acx = 34 + ar + 7, acy = h / 2;
     const tx = acx + ar + 46;
     const [first, ...rest] = String(data.name).trim().split(/\s+/);
     const lines = rest.length ? [first, rest.join(" ")] : [first];
     const longest = Math.max(...lines.map((l) => l.length));
-    const fs = Math.min(100, Math.floor((w - tx - 40) / (longest * 0.6)));
-    const lh = Math.round(fs * 1.0), cap = fs * 0.72, gapL = 32;
+    const fs = Math.min(84, Math.floor((w - tx - 40) / (longest * 0.6)));
+    const lh = Math.round(fs * 0.98), cap = fs * 0.72, gapL = 28;
     const labelY = Math.round(acy - (gapL + cap + lh * (lines.length - 1) + fs * 0.2) / 2 + 6);
     const firstBase = labelY + gapL + cap;
     const tag = (config.tagline || "").toUpperCase(), tagW = n1(tag.length * 12.6);
