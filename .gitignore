@@ -9,3 +9,5 @@ scripts/generate.mjs
 assets/*
 !assets/widgets-alt-dark.svg
 !assets/avatar-cutout.png
+video/
+fonts-local/

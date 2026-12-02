@@ -21,9 +21,21 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - run: npm ci
+      # The fonts are downloaded fresh from their official sources on every run and never committed:
+      # General Sans (Fontshare, ITF Free Font License) and Instrument Serif (Google Fonts, OFL).
+      - name: Fetch fonts
+        run: |
+          mkdir -p fonts-local
+          curl -sSfL -o /tmp/general-sans.zip https://api.fontshare.com/v2/fonts/download/general-sans
+          unzip -q -j -o /tmp/general-sans.zip '*/Fonts/OTF/GeneralSans-Light.otf' '*/Fonts/OTF/GeneralSans-Regular.otf' '*/Fonts/OTF/GeneralSans-Medium.otf' '*/Fonts/OTF/GeneralSans-Semibold.otf' '*/Fonts/OTF/GeneralSans-Bold.otf' -d fonts-local
+          curl -sSfL -o fonts-local/InstrumentSerif-Regular.ttf https://github.com/google/fonts/raw/main/ofl/instrumentserif/InstrumentSerif-Regular.ttf
+          curl -sSfL -o fonts-local/InstrumentSerif-Italic.ttf https://github.com/google/fonts/raw/main/ofl/instrumentserif/InstrumentSerif-Italic.ttf
+          ls fonts-local
       - name: Build the widgets image
         run: node scripts/widgets.mjs --only=alt-dark
         env:
+          REQUIRE_FONTS: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Optional: your own token, so private contributions are counted too.
           PROFILE_TOKEN: ${{ secrets.PROFILE_TOKEN }}

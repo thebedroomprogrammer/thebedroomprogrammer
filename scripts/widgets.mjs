@@ -291,12 +291,135 @@ const ICON = {
   star: (c) => `<path d="M0 -7.5 L2.2 -2.4 L7.6 -2.2 L3.4 1.3 L4.8 6.8 L0 3.7 L-4.8 6.8 L-3.4 1.3 L-7.6 -2.2 L-2.2 -2.4 Z" fill="${c}"/>`,
 };
 
+// ---------- type: General Sans + Instrument Serif, drawn as outlines ----------
+// Fonts are read from fonts-local/ (downloaded at build time, never committed). Every <text> in the
+// finished image is converted to vector paths, so visitors see these two fonts on any device.
+let FONTS = null;
+async function loadFonts() {
+  try {
+    const opentype = (await import("opentype.js")).default;
+    const L = async (f) => opentype.parse((await readFile(path.join(root, "fonts-local", f))).buffer);
+    const sans = {};
+    for (const [w, f] of [[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"]]) {
+      try { sans[w] = await L(`GeneralSans-${f}.otf`); } catch {}
+    }
+    if (!sans[400]) throw new Error("General Sans not found in fonts-local/");
+    FONTS = { sans, serif: await L("InstrumentSerif-Regular.ttf"), serifItalic: await L("InstrumentSerif-Italic.ttf") };
+  } catch (e) {
+    console.warn("Custom fonts unavailable, using system fonts:", e.message);
+  }
+}
+const pickFont = ({ family = "", weight = 400, italic = false }) => {
+  const serif = /instrument serif/i.test(family) || (/serif/i.test(family) && !/sans-serif/i.test(family));
+  if (serif) return italic ? FONTS.serifItalic : FONTS.serif;
+  const ws = Object.keys(FONTS.sans).map(Number);
+  const w = ws.reduce((a, b) => (Math.abs(b - weight) < Math.abs(a - weight) ? b : a));
+  return FONTS.sans[w];
+};
+// Width of a string in px (real metrics when the fonts are loaded, a rough estimate otherwise).
+const measureText = (text, size, { weight = 400, family = "", italic = false, spacing = 0 } = {}) => {
+  if (!FONTS) return text.length * size * (weight >= 600 ? 0.62 : 0.56) + spacing * text.length;
+  const f = pickFont({ family, weight, italic });
+  return f.getAdvanceWidth(text, size, { kerning: true }) + spacing * text.length;
+};
+const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, "&");
+const parseAttrs = (s) => Object.fromEntries([...s.matchAll(/([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+const KEEP_ON_GROUP = ["class", "opacity", "transform", "filter", "clip-path", "mask"];
+const KEEP_ON_PATH = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-linejoin", "paint-order"];
+function outlineTexts(svg) {
+  if (!FONTS) return svg;
+  return svg.replace(/<text\b([^>]*)>([\s\S]*?)<\/text>/g, (whole, attrStr, inner) => {
+    if (inner.includes("<textPath")) return whole;
+    const A = parseAttrs(attrStr);
+    const styleFamily = (A.style || "").match(/font-family:([^;]+)/)?.[1] || "";
+    const runs = [];
+    inner.replace(/<tspan\b([^>]*)>([\s\S]*?)<\/tspan>|([^<]+)/g, (m, ta, tt, plain) => {
+      runs.push(plain !== undefined ? { text: unesc(plain), a: {} } : { text: unesc(tt), a: parseAttrs(ta) });
+      return m;
+    });
+    // SVG collapses runs of whitespace into one space and trims the ends; do the same.
+    runs.forEach((r, i) => {
+      r.text = r.text.replace(/\s+/g, " ");
+      if (i > 0 && runs[i - 1].text.endsWith(" ") && r.text.startsWith(" ")) r.text = r.text.slice(1);
+    });
+    if (runs.length) { runs[0].text = runs[0].text.replace(/^ /, ""); runs[runs.length - 1].text = runs[runs.length - 1].text.replace(/ $/, ""); }
+    const spec = (r) => {
+      const a = { ...A, ...r.a };
+      const size = parseFloat(a["font-size"] || "16");
+      return {
+        size,
+        font: pickFont({ family: a["font-family"] || styleFamily, weight: parseInt(a["font-weight"] || "400", 10) || (a["font-weight"] === "bold" ? 700 : 400), italic: a["font-style"] === "italic" }),
+        ls: parseFloat(a["letter-spacing"] || "0"),
+        attrs: a,
+      };
+    };
+    const specs = runs.map(spec);
+    const glyphCount = runs.reduce((n, r) => n + [...r.text].length, 0);
+    const natural = runs.reduce((w, r, i) => w + specs[i].font.getAdvanceWidth(r.text, specs[i].size, { kerning: true }) + specs[i].ls * [...r.text].length, 0);
+    let extra = 0;
+    if (A.textLength && glyphCount > 1) extra = (parseFloat(A.textLength) - natural) / (glyphCount - 1);
+    const width = A.textLength ? parseFloat(A.textLength) : natural;
+    const anchor = A["text-anchor"] || "start";
+    let x = parseFloat(A.x || "0") - (anchor === "middle" ? width / 2 : anchor === "end" ? width : 0);
+    const y = parseFloat(A.y || "0");
+    const parts = [];
+    let word = 0;
+    runs.forEach((r, i) => {
+      const { size, font, ls, attrs } = specs[i];
+      const spacing = (ls + extra) / size;
+      // split into runs the font can draw and odd symbols it can't (those stay as system text)
+      let prev = null;
+      for (const seg of r.text.match(/(\s+|[^\s]+)/g) || []) {
+        for (const ch of [...seg]) {
+          const ok = /\s/.test(ch) || font.charToGlyphIndex(ch) > 0;
+          // kerning against the previous letter, so words keep their natural width
+          if (ok && prev) x += (font.getKerningValue(font.charToGlyph(prev), font.charToGlyph(ch)) * size) / font.unitsPerEm;
+          prev = ok ? ch : null;
+          const adv = font.getAdvanceWidth(ch, size) + ls + extra;
+          if (/\s/.test(ch)) word++;
+          if (ok && !/\s/.test(ch)) parts.push({ ch, x, size, font, spacing, attrs, word, ok: true });
+          else if (!ok) parts.push({ ch, x, size, attrs, ok: false });
+          x += ok ? adv : size * 0.8 + ls + extra;
+        }
+      }
+    });
+    // Draw each run as one path, with kerning between neighbouring glyphs of the same style.
+    let out = "", buf = null;
+    const flush = () => {
+      if (!buf) return;
+      const p = buf.font.getPath(buf.text, buf.x, y, buf.size, { kerning: true, letterSpacing: buf.spacing });
+      const keep = KEEP_ON_PATH.filter((k) => buf.attrs[k] !== undefined).map((k) => ` ${k}="${buf.attrs[k]}"`).join("");
+      out += `<path d="${p.toPathData(2)}"${keep}/>`;
+      buf = null;
+    };
+    for (const pt of parts) {
+      if (!pt.ok) {
+        flush();
+        const keep = KEEP_ON_PATH.filter((k) => pt.attrs[k] !== undefined).map((k) => ` ${k}="${pt.attrs[k]}"`).join("");
+        out += `<text x="${pt.x.toFixed(1)}" y="${y}" font-size="${pt.size}"${keep}>${pt.ch}</text>`;
+        continue;
+      }
+      if (buf && buf.font === pt.font && buf.size === pt.size && buf.attrs === pt.attrs && buf.spacing === pt.spacing && buf.word === pt.word) {
+        buf.text += pt.ch;
+        buf.end = pt.x + pt.font.getAdvanceWidth(pt.ch, pt.size) + pt.spacing * pt.size;
+      } else {
+        flush();
+        buf = { text: pt.ch, x: pt.x, end: pt.x + pt.font.getAdvanceWidth(pt.ch, pt.size) + pt.spacing * pt.size, size: pt.size, font: pt.font, spacing: pt.spacing, attrs: pt.attrs, word: pt.word };
+      }
+    }
+    flush();
+    const g = KEEP_ON_GROUP.filter((k) => A[k] !== undefined && !(k === "style")).map((k) => ` ${k}="${A[k]}"`).join("");
+    return g ? `<g${g}>${out}</g>` : out;
+  });
+}
+
 function layoutFor(name) {
   const y0 = TOP, y1 = y0 + SMALL + LBL;
   if (name === "alt") {
-    const a1 = y0 + PROF + LBL, a2 = a1 + HEAT + LBL, a3 = a2 + SMALL + LBL;
+    // no widget labels in this layout, so rows are spaced like the columns
+    const a1 = y0 + PROF + G, a2 = a1 + HEAT + G, a3 = a2 + SMALL + G;
     return {
-      H: a3 + SMALL + LBL - 4, repoH: SMALL, musicW: W,
+      H: a3 + SMALL, repoH: SMALL, musicW: W, noLabels: true,
       at: { profile: [0, y0], heatmap: [0, a1], total: [0, a2], rings: [cx(1), a2], peak: [cx(2), a2], stack: [cx(3), a2], music: [0, a3] },
     };
   }
@@ -335,7 +458,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
       ${t.glass ? glass(x, y, w, h, R, tint, t.tintAlpha) : `<rect width="${n1(w)}" height="${h}" rx="${RR}" fill="${fill}"${t.shadow ? ` filter="url(#${id("sh")})"` : ""}${stroke || t.paper ? ` stroke="${t.stroke}" stroke-width="${t.paper ? 1 : 0.75}"` : ""}/>`}
       ${clip ? `<g clip-path="url(#${cid})">${body}</g>` : body}
       ${t.paper && clip ? `<rect x=".5" y=".5" width="${n1(w - 1)}" height="${h - 1}" rx="${RR}" fill="none" stroke="${t.stroke}"/>` : ""}
-      ${name ? `<text x="${n1(w / 2)}" y="${h + 19}" text-anchor="middle" font-size="12.5" font-weight="500"${t.paper ? ' font-style="italic"' : ""} fill="${t.label}">${esc(name)}</text>` : ""}
+      ${name && !LAY.noLabels ? `<text x="${n1(w / 2)}" y="${h + 19}" text-anchor="middle" font-size="12.5" font-weight="500"${t.paper ? ' font-style="italic"' : ""} fill="${t.label}">${esc(name)}</text>` : ""}
     </g>`);
   };
   const ping = (x, y, r, c, delay = 0) => `<g transform="translate(${n1(x)} ${n1(y)})"><circle r="${r}" fill="${c}" class="ring" style="animation-delay:${delay}ms"/><circle r="${r}" fill="${c}" class="ring" style="animation-delay:${delay + 900}ms"/><circle r="${r}" fill="${c}"/></g>`;
@@ -357,7 +480,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
         <circle cx="${x}" cy="${y}" r="${r + 7}" fill="none" stroke="${t.blobs[0]}" stroke-width="3"/>
         <g filter="url(#${id("mono")})">${avatarCircle(x, y, r, null)}</g>`;
     }
-    if (["sticker", "toon", "duo-sticker"].includes(photoFx) && data.cutout) {
+    if (["sticker", "toon", "duo-sticker", "mono-sticker"].includes(photoFx) && data.cutout) {
       const size = 262, ix = x - r - 34, iy = 2 * y - size + 8;
       const toon = `<filter id="${id("toon")}" color-interpolation-filters="sRGB" x="-5%" y="-5%" width="110%" height="110%">
           <feGaussianBlur in="SourceGraphic" stdDeviation="1.3" result="soft"/>
@@ -377,9 +500,10 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
           <feFlood flood-color="#2A0F2B" flood-opacity=".45"/><feComposite in2="so" operator="in" result="shadow"/>
           <feMerge><feMergeNode in="shadow"/><feMergeNode in="outline"/><feMergeNode in="SourceGraphic"/></feMerge>
         </filter>`;
-      const inner = photoFx === "toon" ? id("toon") : photoFx === "duo-sticker" ? id("duo2") : null;
+      const mono = `<filter id="${id("mono2")}" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.1" intercept="-.03"/><feFuncG type="linear" slope="1.1" intercept="-.03"/><feFuncB type="linear" slope="1.1" intercept="-.03"/></feComponentTransfer></filter>`;
+      const inner = photoFx === "toon" ? id("toon") : photoFx === "duo-sticker" ? id("duo2") : photoFx === "mono-sticker" ? id("mono2") : null;
       const img = `<image href="${data.cutout}" x="${ix}" y="${iy}" width="${size}" height="${size}"/>`;
-      return `${toon}${duo}${sticker}<g filter="url(#${id("stk")})">${inner ? `<g filter="url(#${inner})">${img}</g>` : img}</g>`;
+      return `${photoFx === "toon" ? toon : ""}${photoFx === "duo-sticker" ? duo : ""}${photoFx === "mono-sticker" ? mono : ""}${sticker}<g filter="url(#${id("stk")})">${inner ? `<g filter="url(#${inner})">${img}</g>` : img}</g>`;
     }
     if (photoFx === "halftone" && avatarPx) {
       const n = 40, step = (2 * r) / n;
@@ -399,10 +523,11 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
   // ===== Dynamic Island marquee =====
   {
     const isl = t.island || {};
+    const ACCENT = t.accent || SYS.lime;
     const fill = (s) => s.replace("{contributions}", fmt(data.total)).replace("{streak}", streak).replace("{since}", created.getUTCFullYear());
     let items = (config.ticker || []).map(fill);
-    const glyphs = [["sparkle", SYS.lime, true], ["commit", SYS.orange], ["bolt", SYS.yellow], ["heart", SYS.pink], ["star", SYS.cyan, true]];
-    const measure = (s, i) => (i % 2 ? s.length * 8.45 : s.length * 10.6 + s.length * 1.2);
+    const glyphs = [["sparkle", ACCENT, true], ["commit", SYS.orange], ["bolt", SYS.yellow], ["heart", SYS.pink], ["star", SYS.cyan, true]];
+    const measure = (s, i) => (i % 2 ? measureText(s.toLowerCase(), 14, { weight: 500 }) : measureText(s.toUpperCase(), 15, { weight: 700, spacing: 1.2 }));
     let segs = [], L = 0;
     while (L < 1100) {
       items.forEach((s, i) => {
@@ -419,10 +544,10 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
         ? `<g transform="translate(${gx} 28)"><g>${ICON[g[0]](g[1])}<animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="6s" repeatCount="indefinite"/></g></g>`
         : `<g transform="translate(${gx} 28)">${ICON[g[0]](g[1])}</g>`;
       return (alt
-        ? `<text x="${tx}" y="33" textLength="${w}" lengthAdjust="spacing" font-family="${MONO}" font-size="14" fill="${SYS.lime}">${esc(s.toLowerCase())}</text>`
+        ? `<text x="${tx}" y="33" textLength="${w}" lengthAdjust="spacing" font-size="14" font-weight="500" fill="${ACCENT}">${esc(s.toLowerCase())}</text>`
         : `<text x="${tx}" y="33.5" textLength="${w}" lengthAdjust="spacing" font-size="15" font-weight="700" letter-spacing="1.2" fill="${isl.text ?? "#FFFFFF"}">${esc(s.toUpperCase())}</text>`) + glyph;
     }).join("");
-    const bars = [0, 1, 2, 3, 4].map((i) => `<rect class="eq" style="animation-delay:${i * 140}ms" x="${W - 62 + i * 7}" y="18" width="4" height="20" rx="2" fill="${SYS.lime}"/>`).join("");
+    const bars = [0, 1, 2, 3, 4].map((i) => `<rect class="eq" style="animation-delay:${i * 140}ms" x="${W - 62 + i * 7}" y="18" width="4" height="20" rx="2" fill="${ACCENT}"/>`).join("");
     out.push(`<g>
       <defs>
         <linearGradient id="${id("fade")}" x1="0" x2="1"><stop offset="0" stop-color="#000"/><stop offset=".06" stop-color="#fff"/><stop offset=".94" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
@@ -430,7 +555,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
       </defs>
       ${t.glass ? glass(0, 0, W, ISLAND, ISLAND / 2, "#000000", 0.62) : `<rect width="${W}" height="${ISLAND}" rx="${t.paper ? 12 : ISLAND / 2}" fill="${isl.bg ?? "#000"}"/>
       <rect x=".5" y=".5" width="${W - 1}" height="${ISLAND - 1}" rx="${t.paper ? 11.5 : ISLAND / 2}" fill="none" stroke="${isl.stroke ?? "rgba(255,255,255,.1)"}"/>`}
-      <g transform="translate(16 16)"><rect x=".5" y=".5" width="57" height="23" rx="11.5" fill="${isl.chip ?? "#161616"}" stroke="${SYS.lime}" stroke-opacity=".4"/>${ping(14, 12, 3.5, SYS.lime)}<text x="24" y="16" textLength="27" lengthAdjust="spacingAndGlyphs" font-size="11" font-weight="800" fill="${SYS.lime}">LIVE</text></g>
+      <g transform="translate(16 16)"><rect x=".5" y=".5" width="57" height="23" rx="11.5" fill="${isl.chip ?? "#161616"}" stroke="${ACCENT}" stroke-opacity=".4"/>${ping(14, 12, 3.5, ACCENT)}<text x="24" y="16" textLength="27" lengthAdjust="spacingAndGlyphs" font-size="11" font-weight="800" fill="${ACCENT}">LIVE</text></g>
       <g mask="url(#${id("fm")})"><g class="ticker" style="--L:-${L}px;animation-duration:${Math.round(L / 42)}s">${seq(92)}${seq(92 + L)}</g></g>
       <rect x="${W - 74}" y="10" width="1" height="36" fill="${isl.sep ?? "#2C2C2E"}"/>
       <g transform="translate(0 0)">${bars}</g>
@@ -719,37 +844,39 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     `, "About", { clip: true });
   } else {
     const w = W, h = PROF, ar = 92, acx = 34 + ar + 7, acy = h / 2;
-    const tx = acx + ar + 46 + (["sticker", "toon", "duo-sticker"].includes(photoFx) ? 44 : 0);
+    const tx = acx + ar + 46 + (["sticker", "toon", "duo-sticker", "mono-sticker"].includes(photoFx) ? 76 : 0);
     const [first, ...rest] = String(data.name).trim().split(/\s+/);
     const lines = rest.length ? [first, rest.join(" ")] : [first];
     const longest = Math.max(...lines.map((l) => l.length));
-    const fs = Math.min(84, Math.floor((w - tx - 40) / (longest * 0.6)));
-    const lh = Math.round(fs * 0.98), cap = fs * 0.72, gapL = 28;
-    const labelY = Math.round(acy - (gapL + cap + lh * (lines.length - 1) + fs * 0.2) / 2 + 6);
+    const bio = config.bio || "";
+    const SERIF = `'Instrument Serif', 'Iowan Old Style', Georgia, serif`;
+    const fs = 74, lh = Math.round(fs * 0.9), cap = fs * 0.7, gapL = 26, bioGap = bio ? 44 : 0;
+    const labelY = Math.round(acy - (gapL + cap + lh * (lines.length - 1) + (bio ? bioGap : fs * 0.2)) / 2 + (bio ? 4 : 6));
     const firstBase = labelY + gapL + cap;
-    const tag = (config.tagline || "").toUpperCase(), tagW = n1(tag.length * 12.6);
-    widget(...at("profile"), w, h, "url(#" + id("ph") + ")", `
-      <defs>
-        <linearGradient id="${id("ph")}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${t.head[0]}"/><stop offset="1" stop-color="${t.head[1]}"/></linearGradient>
-        <filter id="${id("pblur")}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter>
-      </defs>
-      <g filter="url(#${id("pblur")})">
-        <circle cx="70" cy="20" r="120" fill="${t.blobs[0]}" class="float"/>
-        <circle cx="${w - 90}" cy="${h - 20}" r="140" fill="${t.blobs[1]}" class="float" style="animation-delay:-3s"/>
-        <circle cx="${n1(w * 0.55)}" cy="10" r="100" fill="${t.blobs[2]}" class="float" style="animation-delay:-6s"/>
-      </g>
+    const nameW = Math.max(...lines.map((l) => measureText(l, fs, { family: SERIF, italic: true }))) + 6;
+    const nameTop = firstBase - cap, nameBot = firstBase + (lines.length - 1) * lh + fs * 0.25, nameH = nameBot - nameTop;
+    const tag = (config.tagline || "").toUpperCase();
+    widget(...at("profile"), w, h, t.widget, `
       <g fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="1.5">${[80, 140, 200, 260].map((r) => `<circle cx="${w - 40}" cy="${h / 2}" r="${r}"/>`).join("")}</g>
       ${aboutPhoto(acx, acy, ar)}
-      ${ping(tx + 5, labelY - 5.5, 4.5, SYS.lime)}
-      <text x="${tx + 20}" y="${labelY}" textLength="${tagW}" lengthAdjust="spacing" font-size="15" font-weight="700" letter-spacing="2.4" fill="rgba(255,255,255,.9)">${esc(tag)}</text>
-      ${lines.map((l, k) => `<text x="${tx - 4}" y="${n1(firstBase + k * lh)}" font-size="${fs}" font-weight="800" letter-spacing="${n1(-fs * 0.035)}" fill="#fff">${esc(l)}</text>`).join("")}
-    `, "About", { clip: true, stroke: false, tint: t.head[1] });
+      ${ping(tx + 4, labelY - 4, 3.3, (t.accent || SYS.lime))}
+      <text x="${tx + 15}" y="${labelY}" font-size="11" font-weight="500" letter-spacing="2.4" fill="rgba(255,255,255,.82)">${esc(tag)}</text>
+      <!-- diagonal shimmer: eases in, zips across both lines, then rests -->
+      <linearGradient id="${id("shine")}" gradientUnits="userSpaceOnUse" x1="${tx - 4}" y1="${n1(nameTop)}" x2="${n1(tx - 4 + nameW)}" y2="${n1(nameBot)}">
+        <stop offset="0" stop-color="#FFFFFF"/><stop offset=".34" stop-color="#FFFFFF"/>
+        <stop offset=".44" stop-color="${t.accentSoft || "#EFFFB8"}"/><stop offset=".5" stop-color="${(t.accent || SYS.lime)}"/><stop offset=".56" stop-color="${t.accentSoft || "#EFFFB8"}"/>
+        <stop offset=".66" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFFFFF"/>
+        <animateTransform attributeName="gradientTransform" type="translate" values="${n1(-nameW)} ${n1(-nameH)};${n1(nameW)} ${n1(nameH)};${n1(nameW)} ${n1(nameH)}" keyTimes="0;.3;1" calcMode="spline" keySplines=".6 0 .95 .55;0 0 1 1" dur="3.2s" repeatCount="indefinite"/>
+      </linearGradient>
+      ${lines.map((l, k) => `<text x="${tx - 4}" y="${n1(firstBase + k * lh)}" style="font-family:${SERIF}" font-style="italic" font-size="${fs}" fill="url(#${id("shine")})" stroke="url(#${id("shine")})" stroke-width="2.2" stroke-linejoin="round">${esc(l)}</text>`).join("")}
+      ${bio ? `<text x="${tx - 1}" y="${n1(firstBase + (lines.length - 1) * lh + bioGap)}" font-size="16.5" fill="rgba(255,255,255,.88)">${esc(bio)}</text>` : ""}
+    `, "About", { clip: true });
   }
 
   // ===== GitHub activity heatmap (full width, alt layout) =====
   {
     const w = W, h = HEAT;
-    const left = 56, right = w - 20, top = 78;
+    const left = 56, right = w - 20, top = 72;
     const nW = data.weeks.length, cell = (right - left) / nW, sz = n1(cell - 3);
     // GitHub's own contribution colors, so the grid matches your real graph.
     const pal = t.heat || (t.night ? ["#2A2C31", "#4D1B2C", "#8E2445", "#D12A5A", SYS.pink] : ["#EFF2F5", "#FFD3DD", "#FF9BB1", "#FF5C80", "#E0244D"]);
@@ -767,7 +894,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     const busiest = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][byWd.indexOf(Math.max(...byWd))];
     const weekendShare = Math.round(((byWd[0] + byWd[6]) / Math.max(1, data.total)) * 100);
     const gb = n1(top + 7 * cell);
-    const legend = `<g transform="translate(${right - 112} ${n1(gb + 14)})"><text x="-8" y="10" text-anchor="end" font-size="11" fill="${t.sub}">Less</text>${op.map((_, l) => sq(l * 15, 0, l, 11)).join("")}<text x="80" y="10" font-size="11" fill="${t.sub}">More</text></g>`;
+    const legend = `<g transform="translate(${right - 112} ${h - 30})"><text x="-8" y="10" text-anchor="end" font-size="11" fill="${t.sub}">Less</text>${op.map((_, l) => sq(l * 15, 0, l, 11)).join("")}<text x="80" y="10" font-size="11" fill="${t.sub}">More</text></g>`;
     widget(...at("heatmap"), w, h, t.widget, `
       <g transform="translate(29 31)">${ICON.commit(t.heat ? SYS.green : SYS.pink)}</g>
       <text x="46" y="36" font-size="16" font-weight="700" fill="${t.text}">GitHub activity</text>
@@ -775,7 +902,6 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
       ${["Mon", "Wed", "Fri"].map((lb, i) => `<text x="${left - 10}" y="${n1(top + (1 + i * 2) * cell + sz - 1.5)}" text-anchor="end" font-size="10.5" fill="${t.sub}">${lb}</text>`).join("")}
       ${months}${cells}
       ${todayXY ? ping(todayXY[0], todayXY[1], 3.5, t.heat ? SYS.green : SYS.pink) : ""}
-      <text x="${left}" y="${n1(gb + 24)}" font-size="11.5" fill="${t.sub}">Busiest day <tspan font-weight="700" fill="${t.text}">${busiest}</tspan>  ·  Weekends <tspan font-weight="700" fill="${t.text}">${weekendShare}%</tspan></text>
       ${legend}
     `, "GitHub activity");
   }
@@ -844,7 +970,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     <g transform="translate(26 26)" class="beat">${ICON.heart(SYS.pink)}</g>
     <text x="40" y="30" font-size="13" font-weight="700" fill="${SYS.pink}">Peak day</text>
     <text x="16" y="88" font-size="50" font-weight="700" letter-spacing="-2" fill="${t.text}">${peak.count}</text>
-    <text x="${24 + String(peak.count).length * 29}" y="88" font-size="13" font-weight="600" fill="${t.sub}">contribs</text>
+    <text x="${n1(16 + measureText(String(peak.count), 50, { weight: 700, spacing: -2 }) + 10)}" y="88" font-size="13" font-weight="600" fill="${t.sub}">contribs</text>
     <text x="18" y="114" font-size="12" fill="${t.sub}">${utc(peak.date + "T12:00:00Z", { weekday: "long", month: "short", day: "numeric" })}</text>
     <polyline points="${days.slice(-21).map((d, i, a) => `${n1(18 + i * ((COL - 36) / 20))},${n1(138 - (d.count / Math.max(...a.map((x) => x.count), 1)) * 12)}`).join(" ")}" fill="none" stroke="${SYS.pink}" stroke-width="1.6" stroke-linejoin="round" class="trace"/>
   `, "Highlights");
@@ -882,7 +1008,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     @media (prefers-reduced-motion: reduce){*{animation:none!important}}`;
 
   const WW = W + 2 * P, HH = LAY.H + 2 * P;
-  const body = out.filter(Boolean).join("\n");
+  const body = outlineTexts(out.filter(Boolean).join("\n"));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WW}" height="${HH}" viewBox="0 0 ${WW} ${HH}" role="img" aria-labelledby="t">
 <title id="t">${esc(data.name)}: ${fmt(data.total)} contributions in the last year, ${streak}-day streak</title>
 <defs>${data.avatar && body.includes(`#${id("avatar")}"`) ? `<image id="${id("avatar")}" href="${data.avatar}" width="100" height="100" preserveAspectRatio="xMidYMid slice"/>` : ""}<filter id="${id("sh")}" x="-10%" y="-10%" width="120%" height="135%"><feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#000" flood-opacity=".08"/></filter><filter id="${id("sh2")}" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="4" dy="4" stdDeviation="6" flood-color="#000" flood-opacity=".35"/></filter></defs>
@@ -893,6 +1019,8 @@ ${t.glass ? `<g clip-path="url(#${id("canvas")})"><use href="#${id("wall")}"/><g
 }
 
 await mkdir(path.join(root, "assets"), { recursive: true });
+await loadFonts();
+if (!FONTS && process.env.REQUIRE_FONTS) { console.error("Fonts missing; keeping the last published image."); process.exit(1); }
 let avatarPx = null;
 // Optional background-free portrait (assets/avatar-cutout.png) for the avatar-style About card.
 try { data.cutout = "data:image/png;base64," + (await readFile(path.join(root, "assets", "avatar-cutout.png"))).toString("base64"); } catch {}
@@ -916,7 +1044,7 @@ const prefix = DEMO ? "widgets-demo" : "widgets";
 const outputs = [
   ...Object.entries(THEMES).filter(([, theme]) => !theme.paper).map(([name, theme]) => [name, () => render(theme, name)]),
   // Alternate layout, solid style. The dark one carries its own background so it also reads well on GitHub's light theme.
-  ...["light", "dark"].map((name) => [`alt-${name}`, () => render(THEMES[name], name, "alt", { canvas: name === "dark" ? "#0D1117" : null, photoFx: "duo-sticker" })]),
+  ...["light", "dark"].map((name) => [`alt-${name}`, () => render({ ...THEMES[name], accent: SYS0.pink, accentSoft: "#FFC2CF" }, name, "alt", { canvas: name === "dark" ? "#0D1117" : null, photoFx: "mono-sticker" })]),
   ["paper", () => render(THEMES.paper, "paper", "alt", { canvas: THEMES.paper.canvas })],
   // Photo-treatment previews for the About card
   ...["duotone", "halftone", "mono", "sticker", "toon", "duo-sticker"].map((fx) => [`fx-${fx}`, () => render(THEMES.dark, "dark", "alt", { canvas: "#0D1117", photoFx: fx })]),
