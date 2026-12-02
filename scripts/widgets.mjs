@@ -52,11 +52,34 @@ async function liveData() {
   const last = repos.find((r) => r.name.toLowerCase() !== config.username.toLowerCase() && !r.fork) || repos[0];
   const buf = Buffer.from(await (await fetch(`${u.avatarUrl}${u.avatarUrl.includes("?") ? "&" : "?"}s=200`)).arrayBuffer());
   const mime = buf[0] === 0x89 ? "image/png" : "image/jpeg";
+  let weeks = u.contributionsCollection.contributionCalendar.weeks.map((w) => w.contributionDays.map((d) => ({ date: d.date, count: d.contributionCount, weekday: d.weekday })));
+  // The profile page's own graph counts a few contributions the API leaves out, and splits days differently.
+  // Use it when we can read it, so the numbers match what visitors see on your profile.
+  try {
+    const page = await (await fetch(`https://github.com/users/${config.username}/contributions`, { headers: { "User-Agent": "widget-bento-readme", "X-Requested-With": "XMLHttpRequest" } })).text();
+    const dateOf = Object.fromEntries([...page.matchAll(/data-date="([\d-]+)"[^>]*?id="(contribution-day-component-\d+-\d+)"/g)].map((m) => [m[2], m[1]]));
+    const counts = {};
+    for (const m of page.matchAll(/for="(contribution-day-component-\d+-\d+)"[^>]*>([^<]*)<\/tool-tip>/g)) {
+      if (!dateOf[m[1]]) continue;
+      const n = m[2].match(/^([\d,]+) contribution/);
+      counts[dateOf[m[1]]] = n ? +n[1].replace(/,/g, "") : 0;
+    }
+    const dates = Object.keys(counts).sort();
+    if (dates.length > 300) {
+      const byWeek = [];
+      for (const date of dates) {
+        const weekday = new Date(date + "T12:00:00Z").getUTCDay();
+        if (!byWeek.length || weekday === 0) byWeek.push([]);
+        byWeek[byWeek.length - 1].push({ date, count: counts[date], weekday });
+      }
+      weeks = byWeek;
+    }
+  } catch (e) { console.warn("profile calendar unavailable, using the API:", e.message); }
   return {
     name: config.name || u.name, login: config.username, location: config.location || u.location,
     createdAt: u.createdAt, publicRepos: u.repositories.totalCount,
-    weeks: u.contributionsCollection.contributionCalendar.weeks.map((w) => w.contributionDays.map((d) => ({ date: d.date, count: d.contributionCount, weekday: d.weekday, level: LEVELS.indexOf(d.contributionLevel) }))),
-    total: u.contributionsCollection.contributionCalendar.totalContributions,
+    weeks,
+    total: weeks.flat().reduce((a, d) => a + d.count, 0),
     repos: featured,
     now: config.nowBuilding || { name: last?.name ?? "something new", description: last?.description ?? "", pushedAt: last?.pushed_at },
     avatar: `data:${mime};base64,${buf.toString("base64")}`,
@@ -98,9 +121,10 @@ const data = DEMO ? demoData() : await liveData();
 // ---------- stats ----------
 const days = data.weeks.flat();
 {
-  // Demo data has no levels; derive them like GitHub does, relative to the busiest day.
-  const top = Math.max(...days.map((d) => d.count), 1);
-  for (const d of days) if (!(d.level >= 0)) d.level = d.count ? Math.min(4, Math.ceil((d.count / top) * 4)) : 0;
+  // Heatmap levels: relative to the busiest 5% of days (so one huge day doesn't flatten the rest), on a gentle curve.
+  const nz = days.map((d) => d.count).filter(Boolean).sort((a, b) => a - b);
+  const p95 = nz[Math.floor(0.95 * (nz.length - 1))] || 1;
+  for (const d of days) d.level = d.count ? Math.min(4, Math.max(1, Math.round(4 * Math.sqrt(Math.min(1, d.count / p95))))) : 0;
 }
 let streak = 0;
 for (let i = days.length - 1; i >= 0; i--) {
@@ -728,7 +752,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     const left = 56, right = w - 20, top = 78;
     const nW = data.weeks.length, cell = (right - left) / nW, sz = n1(cell - 3);
     // GitHub's own contribution colors, so the grid matches your real graph.
-    const pal = t.heat || (t.night ? ["#2A2C31", "#033A16", "#196C2E", "#2EA043", "#56D364"] : ["#EFF2F5", "#ACEEBB", "#4AC26B", "#2DA44E", "#116329"]);
+    const pal = t.heat || (t.night ? ["#2A2C31", "#4D1B2C", "#8E2445", "#D12A5A", SYS.pink] : ["#EFF2F5", "#FFD3DD", "#FF9BB1", "#FF5C80", "#E0244D"]);
     const op = pal;
     const sq = (x, y, l, s = sz) => `<rect x="${n1(x)}" y="${n1(y)}" width="${s}" height="${s}" rx="${n1(s * 0.24)}" fill="${pal[l]}"/>`;
     let cells = "", months = "", lastM = "", todayXY = null;
@@ -745,12 +769,12 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     const gb = n1(top + 7 * cell);
     const legend = `<g transform="translate(${right - 112} ${n1(gb + 14)})"><text x="-8" y="10" text-anchor="end" font-size="11" fill="${t.sub}">Less</text>${op.map((_, l) => sq(l * 15, 0, l, 11)).join("")}<text x="80" y="10" font-size="11" fill="${t.sub}">More</text></g>`;
     widget(...at("heatmap"), w, h, t.widget, `
-      <g transform="translate(29 31)">${ICON.commit(SYS.green)}</g>
+      <g transform="translate(29 31)">${ICON.commit(t.heat ? SYS.green : SYS.pink)}</g>
       <text x="46" y="36" font-size="16" font-weight="700" fill="${t.text}">GitHub activity</text>
       <text x="${right}" y="36" text-anchor="end" font-size="12.5" fill="${t.sub}"><tspan font-weight="700" fill="${t.text}">${activeDays}</tspan> active days · longest streak <tspan font-weight="700" fill="${t.text}">${longest} D</tspan></text>
       ${["Mon", "Wed", "Fri"].map((lb, i) => `<text x="${left - 10}" y="${n1(top + (1 + i * 2) * cell + sz - 1.5)}" text-anchor="end" font-size="10.5" fill="${t.sub}">${lb}</text>`).join("")}
       ${months}${cells}
-      ${todayXY ? ping(todayXY[0], todayXY[1], 3.5, SYS.green) : ""}
+      ${todayXY ? ping(todayXY[0], todayXY[1], 3.5, t.heat ? SYS.green : SYS.pink) : ""}
       <text x="${left}" y="${n1(gb + 24)}" font-size="11.5" fill="${t.sub}">Busiest day <tspan font-weight="700" fill="${t.text}">${busiest}</tspan>  ·  Weekends <tspan font-weight="700" fill="${t.text}">${weekendShare}%</tspan></text>
       ${legend}
     `, "GitHub activity");
