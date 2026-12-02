@@ -164,7 +164,7 @@ function ago(iso) {
 }
 
 const LANG = { JavaScript: "#F1E05A", TypeScript: "#3178C6", Python: "#3572A5", Elixir: "#6E4A7E", HTML: "#E34C26", CSS: "#563D7C", Go: "#00ADD8", Rust: "#DEA584", Java: "#B07219", Ruby: "#701516", Swift: "#F05138", Kotlin: "#A97BFF", Shell: "#89E051" };
-const SYS = { red: "#FF3B30", orange: "#FF9500", yellow: "#FFCC00", green: "#34C759", teal: "#30D5C8", cyan: "#5AC8FA", blue: "#0A84FF", purple: "#AF52DE", pink: "#FF2D55", lime: "#C6F432" };
+const SYS0 = { red: "#FF3B30", orange: "#FF9500", yellow: "#FFCC00", green: "#34C759", teal: "#30D5C8", cyan: "#5AC8FA", blue: "#0A84FF", purple: "#AF52DE", pink: "#FF2D55", lime: "#C6F432" };
 
 const THEMES = {
   light: {
@@ -179,6 +179,19 @@ const THEMES = {
     sky: ["#0E1C3D", "#28508F"], music: ["#5B3CC4", "#C2416E"], head: ["#B85A34", "#9E2D55"], blobs: ["#E3A13F", "#D93673", "#6E54D6"],
     face: "#1C1C1E", faceText: "#FFFFFF", bars: ["#0A84FF", "#FF9F0A"],
   },
+};
+// Paper template: cut-paper cards on warm, grainy paper, serif type and muted inks.
+THEMES.paper = {
+  ...THEMES.light, paper: true, shadow: false,
+  widget: "#FBF7EE", stroke: "rgba(30,26,22,.2)", text: "#1E1A16", sub: "#7B705F", label: "#7B705F",
+  track: "rgba(30,26,22,.1)", button: "#F1EADB", face: "#FBF7EE", faceText: "#1E1A16", bars: ["#3B6EA5", "#C4472D"],
+  paperShadow: "#E1D5BD", canvas: "#F2ECDF", radius: 14,
+  font: `'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif`,
+  sys: { green: "#557F3D", lime: "#E2B13C", pink: "#B8433E", orange: "#B5532C", yellow: "#D9A43A", cyan: "#3B6EA5", blue: "#3B6EA5", purple: "#7A5A9E" },
+  ringColors: ["#C4472D", "#D9A43A", "#3B6EA5"], ringsBg: "#FBF7EE", ringsText: "#1E1A16", ringsStroke: true,
+  island: { bg: "#1E1A16", stroke: "rgba(242,236,223,.12)", text: "#F2ECDF", chip: "#2A2520", sep: "#3A332C" },
+  musicBg: "#E9DCC1", musicText: "#1E1A16", musicSub: "rgba(30,26,22,.68)", musicTrack: "rgba(30,26,22,.16)", artBox: "#1E1A16", artCell: "#F2ECDF", sticker: "#C4472D",
+  heat: ["#E9E1D0", "#CFD8AF", "#9DB574", "#6A8C45", "#3D5A26"],
 };
 // Glass template: frosted widgets over a wallpaper. Each widget shows a blurred copy of the wallpaper behind it.
 THEMES["glass-light"] = {
@@ -269,7 +282,8 @@ function layoutFor(name) {
   };
 }
 
-function render(t, theme, layout = "main", { canvas = null } = {}) {
+function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {}) {
+  const SYS = { ...SYS0, ...(t.sys || {}) };
   const LAY = layoutFor(layout);
   const at = (k) => LAY.at[k] || [null, null];
   const id = (s) => `${theme}-${s}`;
@@ -290,12 +304,14 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
   };
   const widget = (x, y, w, h, fill, body, name, { clip = false, stroke = true, tint = null } = {}) => {
     if (x == null) return;
-    const cid = id(`w${out.length}`);
+    const cid = id(`w${out.length}`), RR = t.radius ?? R;
     out.push(`<g transform="translate(${n1(x)} ${n1(y)})">
-      ${clip ? `<clipPath id="${cid}"><rect width="${n1(w)}" height="${h}" rx="${R}"/></clipPath>` : ""}
-      ${t.glass ? glass(x, y, w, h, R, tint, t.tintAlpha) : `<rect width="${n1(w)}" height="${h}" rx="${R}" fill="${fill}"${t.shadow ? ` filter="url(#${id("sh")})"` : ""}${stroke ? ` stroke="${t.stroke}" stroke-width="0.75"` : ""}/>`}
+      ${clip ? `<clipPath id="${cid}"><rect width="${n1(w)}" height="${h}" rx="${RR}"/></clipPath>` : ""}
+      ${t.paper ? `<rect x="4" y="5" width="${n1(w)}" height="${h}" rx="${RR}" fill="${t.paperShadow}"/>` : ""}
+      ${t.glass ? glass(x, y, w, h, R, tint, t.tintAlpha) : `<rect width="${n1(w)}" height="${h}" rx="${RR}" fill="${fill}"${t.shadow ? ` filter="url(#${id("sh")})"` : ""}${stroke || t.paper ? ` stroke="${t.stroke}" stroke-width="${t.paper ? 1 : 0.75}"` : ""}/>`}
       ${clip ? `<g clip-path="url(#${cid})">${body}</g>` : body}
-      ${name ? `<text x="${n1(w / 2)}" y="${h + 18}" text-anchor="middle" font-size="12" font-weight="500" fill="${t.label}">${esc(name)}</text>` : ""}
+      ${t.paper && clip ? `<rect x=".5" y=".5" width="${n1(w - 1)}" height="${h - 1}" rx="${RR}" fill="none" stroke="${t.stroke}"/>` : ""}
+      ${name ? `<text x="${n1(w / 2)}" y="${h + 19}" text-anchor="middle" font-size="12.5" font-weight="500"${t.paper ? ' font-style="italic"' : ""} fill="${t.label}">${esc(name)}</text>` : ""}
     </g>`);
   };
   const ping = (x, y, r, c, delay = 0) => `<g transform="translate(${n1(x)} ${n1(y)})"><circle r="${r}" fill="${c}" class="ring" style="animation-delay:${delay}ms"/><circle r="${r}" fill="${c}" class="ring" style="animation-delay:${delay + 900}ms"/><circle r="${r}" fill="${c}"/></g>`;
@@ -303,8 +319,62 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
     ? `<clipPath id="${id(`av${x}${y}`)}"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath><g clip-path="url(#${id(`av${x}${y}`)})"><use href="#${id("avatar")}" transform="translate(${x - r} ${y - r}) scale(${+(r / 50).toFixed(4)})"/></g>${ring ? `<circle cx="${x}" cy="${y}" r="${r + 1.5}" fill="none" stroke="${ring}" stroke-width="3"/>` : ""}`
     : `<circle cx="${x}" cy="${y}" r="${r}" fill="#5E5CE6"/>${ring ? `<circle cx="${x}" cy="${y}" r="${r + 1.5}" fill="none" stroke="${ring}" stroke-width="3"/>` : ""}<text x="${x}" y="${y + r * 0.36}" font-size="${n1(r * 0.95)}" font-weight="600" text-anchor="middle" fill="#fff">${esc(initials(data.name))}</text>`;
 
+  // About-card photo, optionally treated so it doesn't repeat the sidebar photo exactly.
+  const aboutPhoto = (x, y, r) => {
+    const ring = `<circle cx="${x}" cy="${y}" r="${r + 7}" fill="rgba(255,255,255,.92)"/>`;
+    if (photoFx === "duotone") {
+      return `<filter id="${id("duo")}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".33 .5 .17 0 0 .33 .5 .17 0 0 .33 .5 .17 0 0 0 0 0 1 0"/><feComponentTransfer><feFuncR type="table" tableValues=".17 1"/><feFuncG type="table" tableValues=".06 .72"/><feFuncB type="table" tableValues=".2 .55"/></feComponentTransfer></filter>
+        ${ring}<g filter="url(#${id("duo")})">${avatarCircle(x, y, r, null)}</g>`;
+    }
+    if (photoFx === "mono") {
+      return `<filter id="${id("mono")}" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.12" intercept="-.04"/><feFuncG type="linear" slope="1.12" intercept="-.04"/><feFuncB type="linear" slope="1.12" intercept="-.04"/></feComponentTransfer></filter>
+        <filter id="${id("glow")}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
+        <circle cx="${x}" cy="${y}" r="${r + 10}" fill="${t.blobs[0]}" opacity=".85" filter="url(#${id("glow")})" class="float"/>
+        <circle cx="${x}" cy="${y}" r="${r + 7}" fill="none" stroke="${t.blobs[0]}" stroke-width="3"/>
+        <g filter="url(#${id("mono")})">${avatarCircle(x, y, r, null)}</g>`;
+    }
+    if (["sticker", "toon", "duo-sticker"].includes(photoFx) && data.cutout) {
+      const size = 262, ix = x - r - 34, iy = 2 * y - size + 8;
+      const toon = `<filter id="${id("toon")}" color-interpolation-filters="sRGB" x="-5%" y="-5%" width="110%" height="110%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="1.3" result="soft"/>
+          <feColorMatrix in="soft" type="saturate" values="1.15" result="sat"/>
+          <feComponentTransfer in="sat" result="post"><feFuncR type="discrete" tableValues=".08 .24 .4 .56 .7 .83 .95"/><feFuncG type="discrete" tableValues=".08 .24 .4 .56 .7 .83 .95"/><feFuncB type="discrete" tableValues=".08 .24 .4 .56 .7 .83 .95"/></feComponentTransfer>
+          <feGaussianBlur in="SourceGraphic" stdDeviation="1.8" result="soft2"/><feColorMatrix in="soft2" type="matrix" values=".3 .59 .11 0 0 .3 .59 .11 0 0 .3 .59 .11 0 0 0 0 0 1 0" result="gray"/>
+          <feConvolveMatrix in="gray" order="3" kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1" preserveAlpha="true" result="edge"/>
+          <feColorMatrix in="edge" type="matrix" values="0 0 0 0 .12  0 0 0 0 .07  0 0 0 0 .1  4 4 4 0 -.55" result="ink"/>
+          <feMerge result="drawn"><feMergeNode in="post"/><feMergeNode in="ink"/></feMerge>
+          <feComposite in="drawn" in2="SourceAlpha" operator="in"/>
+        </filter>`;
+      const duo = `<filter id="${id("duo2")}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".33 .5 .17 0 0 .33 .5 .17 0 0 .33 .5 .17 0 0 0 0 0 1 0"/><feComponentTransfer><feFuncR type="table" tableValues=".17 1"/><feFuncG type="table" tableValues=".06 .78"/><feFuncB type="table" tableValues=".2 .6"/></feComponentTransfer></filter>`;
+      const sticker = `<filter id="${id("stk")}" x="-10%" y="-10%" width="120%" height="125%">
+          <feMorphology in="SourceAlpha" operator="dilate" radius="5" result="d"/>
+          <feFlood flood-color="#FFFFFF"/><feComposite in2="d" operator="in" result="outline"/>
+          <feGaussianBlur in="d" stdDeviation="7" result="sb"/><feOffset in="sb" dx="2" dy="7" result="so"/>
+          <feFlood flood-color="#2A0F2B" flood-opacity=".45"/><feComposite in2="so" operator="in" result="shadow"/>
+          <feMerge><feMergeNode in="shadow"/><feMergeNode in="outline"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>`;
+      const inner = photoFx === "toon" ? id("toon") : photoFx === "duo-sticker" ? id("duo2") : null;
+      const img = `<image href="${data.cutout}" x="${ix}" y="${iy}" width="${size}" height="${size}"/>`;
+      return `${toon}${duo}${sticker}<g filter="url(#${id("stk")})">${inner ? `<g filter="url(#${inner})">${img}</g>` : img}</g>`;
+    }
+    if (photoFx === "halftone" && avatarPx) {
+      const n = 40, step = (2 * r) / n;
+      let dots = "";
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const dx = (i + 0.5) * step - r, dy = (j + 0.5) * step - r;
+        if (dx * dx + dy * dy > (r - step / 2) ** 2) continue;
+        const L = avatarPx((i + 0.5) / n, (j + 0.5) / n);
+        const rad = step * 0.56 * Math.pow(L, 0.9);
+        if (rad > 0.35) dots += `<circle cx="${n1(x + dx)}" cy="${n1(y + dy)}" r="${n1(rad)}"/>`;
+      }
+      return `${ring}<circle cx="${x}" cy="${y}" r="${r}" fill="#2A0F2B"/><g fill="#FFD3B0">${dots}</g>`;
+    }
+    return `${ring}${avatarCircle(x, y, r, null)}`;
+  };
+
   // ===== Dynamic Island marquee =====
   {
+    const isl = t.island || {};
     const fill = (s) => s.replace("{contributions}", fmt(data.total)).replace("{streak}", streak).replace("{since}", created.getUTCFullYear());
     let items = (config.ticker || []).map(fill);
     const glyphs = [["sparkle", SYS.lime, true], ["commit", SYS.orange], ["bolt", SYS.yellow], ["heart", SYS.pink], ["star", SYS.cyan, true]];
@@ -326,7 +396,7 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
         : `<g transform="translate(${gx} 28)">${ICON[g[0]](g[1])}</g>`;
       return (alt
         ? `<text x="${tx}" y="33" textLength="${w}" lengthAdjust="spacing" font-family="${MONO}" font-size="14" fill="${SYS.lime}">${esc(s.toLowerCase())}</text>`
-        : `<text x="${tx}" y="33.5" textLength="${w}" lengthAdjust="spacing" font-size="15" font-weight="700" letter-spacing="1.2" fill="#FFFFFF">${esc(s.toUpperCase())}</text>`) + glyph;
+        : `<text x="${tx}" y="33.5" textLength="${w}" lengthAdjust="spacing" font-size="15" font-weight="700" letter-spacing="1.2" fill="${isl.text ?? "#FFFFFF"}">${esc(s.toUpperCase())}</text>`) + glyph;
     }).join("");
     const bars = [0, 1, 2, 3, 4].map((i) => `<rect class="eq" style="animation-delay:${i * 140}ms" x="${W - 62 + i * 7}" y="18" width="4" height="20" rx="2" fill="${SYS.lime}"/>`).join("");
     out.push(`<g>
@@ -334,11 +404,11 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
         <linearGradient id="${id("fade")}" x1="0" x2="1"><stop offset="0" stop-color="#000"/><stop offset=".06" stop-color="#fff"/><stop offset=".94" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
         <mask id="${id("fm")}" maskUnits="userSpaceOnUse" x="84" y="0" width="${W - 170}" height="${ISLAND}"><rect x="84" width="${W - 170}" height="${ISLAND}" fill="url(#${id("fade")})"/></mask>
       </defs>
-      ${t.glass ? glass(0, 0, W, ISLAND, ISLAND / 2, "#000000", 0.62) : `<rect width="${W}" height="${ISLAND}" rx="${ISLAND / 2}" fill="#000"/>
-      <rect x=".5" y=".5" width="${W - 1}" height="${ISLAND - 1}" rx="${ISLAND / 2}" fill="none" stroke="rgba(255,255,255,.1)"/>`}
-      <g transform="translate(16 16)"><rect x=".5" y=".5" width="57" height="23" rx="11.5" fill="#161616" stroke="rgba(198,244,50,.35)"/>${ping(14, 12, 3.5, SYS.lime)}<text x="24" y="16" textLength="27" lengthAdjust="spacingAndGlyphs" font-size="11" font-weight="800" fill="${SYS.lime}">LIVE</text></g>
+      ${t.glass ? glass(0, 0, W, ISLAND, ISLAND / 2, "#000000", 0.62) : `<rect width="${W}" height="${ISLAND}" rx="${t.paper ? 12 : ISLAND / 2}" fill="${isl.bg ?? "#000"}"/>
+      <rect x=".5" y=".5" width="${W - 1}" height="${ISLAND - 1}" rx="${t.paper ? 11.5 : ISLAND / 2}" fill="none" stroke="${isl.stroke ?? "rgba(255,255,255,.1)"}"/>`}
+      <g transform="translate(16 16)"><rect x=".5" y=".5" width="57" height="23" rx="11.5" fill="${isl.chip ?? "#161616"}" stroke="${SYS.lime}" stroke-opacity=".4"/>${ping(14, 12, 3.5, SYS.lime)}<text x="24" y="16" textLength="27" lengthAdjust="spacingAndGlyphs" font-size="11" font-weight="800" fill="${SYS.lime}">LIVE</text></g>
       <g mask="url(#${id("fm")})"><g class="ticker" style="--L:-${L}px;animation-duration:${Math.round(L / 42)}s">${seq(92)}${seq(92 + L)}</g></g>
-      <rect x="${W - 74}" y="10" width="1" height="36" fill="#2C2C2E"/>
+      <rect x="${W - 74}" y="10" width="1" height="36" fill="${isl.sep ?? "#2C2C2E"}"/>
       <g transform="translate(0 0)">${bars}</g>
     </g>`);
   }
@@ -423,18 +493,18 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
   // ===== Activity rings (1x1) =====
   {
     const rings = [
-      ["COMMITS", Math.min(1, commits30 / avg30), SYS.pink, `${commits30}/${avg30}`, 39],
-      ["ACTIVE", active30 / 30, SYS.lime, `${active30}/30 D`, 28],
-      ["STREAK", longest ? streak / longest : 0, SYS.cyan, `${streak} D`, 17],
+      ["COMMITS", Math.min(1, commits30 / avg30), (t.ringColors || [])[0] || SYS.pink, `${commits30}/${avg30}`, 39],
+      ["ACTIVE", active30 / 30, (t.ringColors || [])[1] || SYS.lime, `${active30}/30 D`, 28],
+      ["STREAK", longest ? streak / longest : 0, (t.ringColors || [])[2] || SYS.cyan, `${streak} D`, 17],
     ];
-    widget(...at("rings"), COL, SMALL, "#000000", `
+    widget(...at("rings"), COL, SMALL, t.ringsBg || "#000000", `
       <g transform="translate(60 75)">${rings.map(([, p, c, , r], i) => {
         const C = 2 * Math.PI * r;
         return `<circle r="${r}" fill="none" stroke="${c}" stroke-opacity=".2" stroke-width="7.5"/>
           <circle r="${r}" fill="none" stroke="${c}" stroke-width="7.5" stroke-linecap="round" transform="rotate(-90)" class="draw" style="--c:${n1(C)};stroke-dasharray:${n1(C)};stroke-dashoffset:${n1(C * (1 - Math.max(0.02, p)))};animation-delay:${i * 150}ms"/>`;
       }).join("")}</g>
-      ${rings.map(([lb, , c, v], i) => `<text x="120" y="${45 + i * 37}" font-size="9.5" font-weight="700" letter-spacing=".8" fill="${c}">${lb}</text><text x="120" y="${61 + i * 37}" font-size="14" font-weight="700" fill="#fff">${esc(v)}</text>`).join("")}
-    `, "Last 30 days", { stroke: false, tint: "#000000" });
+      ${rings.map(([lb, , c, v], i) => `<text x="120" y="${45 + i * 37}" font-size="9.5" font-weight="700" letter-spacing=".8" fill="${c}">${lb}</text><text x="120" y="${61 + i * 37}" font-size="14" font-weight="700" fill="${t.ringsText || "#fff"}">${esc(v)}</text>`).join("")}
+    `, "Last 30 days", { stroke: !!t.ringsStroke, tint: "#000000" });
   }
 
   // ===== Screen Time: weekly contributions, weekday vs weekend (4x1) =====
@@ -485,35 +555,36 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
   // ===== Music: now shipping, album art = last 49 days (2x1) =====
   {
     const w = LAY.musicW || span(2), h = SMALL;
+    const MT = t.musicText || "#fff", MS = t.musicSub || "rgba(255,255,255,.8)";
     const grid = days.slice(-49);
     const gmax = Math.max(...grid.map((d) => d.count), 1);
     const cell = 86 / 7;
-    const art = grid.map((d, i) => `<rect class="pop" style="animation-delay:${i * 18}ms" x="${n1(12 + (i % 7) * cell)}" y="${n1(12 + Math.floor(i / 7) * cell)}" width="${n1(cell - 2.4)}" height="${n1(cell - 2.4)}" rx="2.5" fill="#fff" fill-opacity="${d.count ? n1(0.3 + 0.7 * Math.sqrt(d.count / gmax)) : 0.1}"/>`).join("");
+    const art = grid.map((d, i) => `<rect class="pop" style="animation-delay:${i * 18}ms" x="${n1(12 + (i % 7) * cell)}" y="${n1(12 + Math.floor(i / 7) * cell)}" width="${n1(cell - 2.4)}" height="${n1(cell - 2.4)}" rx="2.5" fill="${t.artCell || "#fff"}" fill-opacity="${d.count ? n1(0.3 + 0.7 * Math.sqrt(d.count / gmax)) : 0.1}"/>`).join("");
     const tx = 178, tw = w - tx - 20;
     const vinyl = `<g transform="translate(112 75)"><g>
         <circle r="52" fill="#0B0B0D"/>${[47, 41, 35, 29].map((r) => `<circle r="${r}" fill="none" stroke="rgba(255,255,255,.07)"/>`).join("")}
         <path d="M-36 -36 A51 51 0 0 1 0 -51" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="3" stroke-linecap="round"/>
-        <circle r="17" fill="${t.music[1]}"/><circle cx="7" cy="-7" r="2.2" fill="rgba(255,255,255,.75)"/><circle r="2.6" fill="#0B0B0D"/>
+        <circle r="17" fill="${t.sticker || t.music[1]}"/><circle cx="7" cy="-7" r="2.2" fill="rgba(255,255,255,.75)"/><circle r="2.6" fill="#0B0B0D"/>
         <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="3.2s" repeatCount="indefinite"/></g></g>`;
     const title = fit(data.now.name, Math.floor(tw / 10.5));
     const desc = wrap(data.now.description, Math.floor(tw / 6.4), 1);
-    widget(...at("music"), w, h, "url(#" + id("mus") + ")", `
+    widget(...at("music"), w, h, t.musicBg || "url(#" + id("mus") + ")", `
       <defs><linearGradient id="${id("mus")}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${t.music[0]}"/><stop offset="1" stop-color="${t.music[1]}"/></linearGradient></defs>
       ${vinyl}
-      <g transform="translate(20 20)"><rect width="110" height="110" rx="14" fill="${t.music[0]}" filter="url(#${id("sh2")})"/><rect width="110" height="110" rx="14" fill="rgba(0,0,0,.3)"/>${art}</g>
-      <g transform="translate(${tx} 26)">${[0, 1, 2, 3].map((i) => `<rect class="eq" style="animation-delay:${i * 150}ms" x="${i * 4.5}" y="-9" width="3" height="11" rx="1.5" fill="#fff"/>`).join("")}<text x="24" y="1" font-size="11" font-weight="700" letter-spacing="1" fill="rgba(255,255,255,.85)">NOW SHIPPING</text></g>
-      <text x="${tx}" y="56" font-size="18" font-weight="700" fill="#fff">${esc(title)}</text>
-      <text x="${tx}" y="75" font-size="12.5" fill="rgba(255,255,255,.82)">${esc(desc[0] || data.name)}</text>
-      <rect x="${tx}" y="92" width="${tw}" height="4" rx="2" fill="rgba(255,255,255,.3)"/>
-      <rect x="${tx}" y="92" width="${n1(tw * 0.58)}" height="4" rx="2" fill="#fff" class="grow-x"/>
-      <text x="${tx}" y="111" font-size="11" fill="rgba(255,255,255,.75)">${esc(ago(data.now.pushedAt))}</text>
-      <text x="${tx + tw}" y="111" text-anchor="end" font-size="11" fill="rgba(255,255,255,.75)">cover = last 49 days</text>
-      <g transform="translate(${n1(tx + tw / 2)} 130)" fill="#fff">
+      <g transform="translate(20 20)"><rect width="110" height="110" rx="14" fill="${t.artBox || t.music[0]}" filter="url(#${id("sh2")})"/><rect width="110" height="110" rx="14" fill="rgba(0,0,0,.3)"/>${art}</g>
+      <g transform="translate(${tx} 26)">${[0, 1, 2, 3].map((i) => `<rect class="eq" style="animation-delay:${i * 150}ms" x="${i * 4.5}" y="-9" width="3" height="11" rx="1.5" fill="${MT}"/>`).join("")}<text x="24" y="1" font-size="11" font-weight="700" letter-spacing="1" fill="${MS}">NOW SHIPPING</text></g>
+      <text x="${tx}" y="56" font-size="18" font-weight="700" fill="${MT}">${esc(title)}</text>
+      <text x="${tx}" y="75" font-size="12.5" fill="${MS}">${esc(desc[0] || data.name)}</text>
+      <rect x="${tx}" y="92" width="${tw}" height="4" rx="2" fill="${t.musicTrack || "rgba(255,255,255,.3)"}"/>
+      <rect x="${tx}" y="92" width="${n1(tw * 0.58)}" height="4" rx="2" fill="${MT}" class="grow-x"/>
+      <text x="${tx}" y="111" font-size="11" fill="${MS}">${esc(ago(data.now.pushedAt))}</text>
+      <text x="${tx + tw}" y="111" text-anchor="end" font-size="11" fill="${MS}">cover = last 49 days</text>
+      <g transform="translate(${n1(tx + tw / 2)} 130)" fill="${MT}">
         <path d="M-38 0 L-29 -6 V6 Z M-40 -6 H-38 V6 H-40 Z"/>
         <rect x="-6" y="-7" width="4" height="14" rx="1"/><rect x="2" y="-7" width="4" height="14" rx="1"/>
         <path d="M38 0 L29 -6 V6 Z M40 -6 H38 V6 H40 Z"/>
       </g>
-    `, "Now playing", { clip: true, stroke: false, tint: t.music[0] });
+    `, "Now playing", { clip: true, stroke: !!t.paper, tint: t.music[0] });
   }
 
   // ===== Reminders: stack (1x1) =====
@@ -582,9 +653,49 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
   }
 
   // ===== Profile (full width, alt layout) =====
-  {
+  if (t.paper && LAY.at.profile) {
+    const w = W, h = PROF, ink = t.text;
+    const ph = 150, fw = ph + 16, fh = ph + 46, px = 52, py = (h - fh) / 2;
+    const tx = px + fw + 52;
+    const [first, ...rest] = String(data.name).trim().split(/\s+/);
+    const lines = rest.length ? [first, rest.join(" ")] : [first];
+    const fs = Math.min(84, Math.floor((w - tx - 190) / (Math.max(...lines.map((l) => l.length)) * 0.56)));
+    const lh = Math.round(fs * 0.98), cap = fs * 0.7, gapL = 30;
+    const labelY = Math.round(h / 2 - (gapL + cap + lh * (lines.length - 1) + fs * 0.2) / 2 + 6);
+    const firstBase = labelY + gapL + cap;
+    const tag = (config.tagline || "").toUpperCase();
+    const since = created.getUTCFullYear(), scx = w - 112, scy = h / 2, sr = 66;
+    const ruled = Array.from({ length: Math.floor(h / 26) }, (_, i) => `<line x1="0" x2="${w}" y1="${30 + i * 26}" y2="${30 + i * 26}" stroke="#3B6EA5" stroke-opacity=".12"/>`).join("");
+    const photo = data.avatar
+      ? `<clipPath id="${id("pol")}"><rect width="${ph}" height="${ph}"/></clipPath><g clip-path="url(#${id("pol")})"><use href="#${id("avatar")}" transform="scale(${ph / 100})"/></g>`
+      : `<rect width="${ph}" height="${ph}" fill="#C9BBA0"/><text x="${ph / 2}" y="${ph / 2 + 22}" text-anchor="middle" font-size="64" font-weight="700" fill="#FBF7EE">${esc(initials(data.name))}</text>`;
+    widget(...at("profile"), w, h, t.widget, `
+      <defs><filter id="${id("polsh")}" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="2" dy="5" stdDeviation="5" flood-color="#3A2A10" flood-opacity=".22"/></filter>
+        <path id="${id("stp")}" d="M${scx - sr + 14} ${scy} a${sr - 14} ${sr - 14} 0 1 1 ${2 * (sr - 14)} 0 a${sr - 14} ${sr - 14} 0 1 1 ${-2 * (sr - 14)} 0"/></defs>
+      ${ruled}
+      <line x1="34" x2="34" y1="0" y2="${h}" stroke="#C4472D" stroke-opacity=".35"/>
+      <g transform="rotate(-4 ${px + fw / 2} ${py + fh / 2})">
+        <rect x="${px}" y="${py}" width="${fw}" height="${fh}" fill="#FFFDF8" filter="url(#${id("polsh")})"/>
+        <g transform="translate(${px + 8} ${py + 8})">${photo}</g>
+        <text x="${px + fw / 2}" y="${py + fh - 13}" text-anchor="middle" font-size="14" font-style="italic" fill="${t.sub}">${esc(config.username ? "@" + config.username : "")}</text>
+        <rect x="${px + fw / 2 - 38}" y="${py - 11}" width="76" height="22" fill="#EADFB4" fill-opacity=".8" transform="rotate(5 ${px + fw / 2} ${py})"/>
+      </g>
+      ${ping(tx + 5, labelY - 5, 4.5, SYS.green)}
+      <text x="${tx + 20}" y="${labelY}" font-family="${MONO}" font-size="13" font-weight="600" letter-spacing="2.2" fill="${t.sub}">${esc(tag)}</text>
+      ${lines.map((l, k) => `<text x="${tx - 3}" y="${n1(firstBase + k * lh)}" font-size="${fs}" font-weight="700" letter-spacing="${n1(-fs * 0.02)}" fill="${ink}">${esc(l)}</text>`).join("")}
+      <g transform="rotate(-12 ${scx} ${scy})" fill="none" stroke="#C4472D" stroke-opacity=".8">
+        <circle cx="${scx}" cy="${scy}" r="${sr}" stroke-width="2.5"/><circle cx="${scx}" cy="${scy}" r="${sr - 7}" stroke-width="1"/><circle cx="${scx}" cy="${scy}" r="${sr - 27}" stroke-width="1"/>
+      </g>
+      <g transform="rotate(-12 ${scx} ${scy})" fill="#C4472D" fill-opacity=".85">
+        <g><text font-family="${MONO}" font-size="10.5" font-weight="700" letter-spacing="2.6"><textPath href="#${id("stp")}">GITHUB MEMBER · SHIPPING DAILY · </textPath></text>
+          <animateTransform attributeName="transform" type="rotate" from="0 ${scx} ${scy}" to="360 ${scx} ${scy}" dur="40s" repeatCount="indefinite"/></g>
+        <text x="${scx}" y="${scy - 6}" text-anchor="middle" font-family="${MONO}" font-size="9" font-weight="700" letter-spacing="2">SINCE</text>
+        <text x="${scx}" y="${scy + 17}" text-anchor="middle" font-size="24" font-weight="700">${since}</text>
+      </g>
+    `, "About", { clip: true });
+  } else {
     const w = W, h = PROF, ar = 92, acx = 34 + ar + 7, acy = h / 2;
-    const tx = acx + ar + 46;
+    const tx = acx + ar + 46 + (["sticker", "toon", "duo-sticker"].includes(photoFx) ? 44 : 0);
     const [first, ...rest] = String(data.name).trim().split(/\s+/);
     const lines = rest.length ? [first, rest.join(" ")] : [first];
     const longest = Math.max(...lines.map((l) => l.length));
@@ -604,8 +715,7 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
         <circle cx="${n1(w * 0.55)}" cy="10" r="100" fill="${t.blobs[2]}" class="float" style="animation-delay:-6s"/>
       </g>
       <g fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="1.5">${[80, 140, 200, 260].map((r) => `<circle cx="${w - 40}" cy="${h / 2}" r="${r}"/>`).join("")}</g>
-      <circle cx="${acx}" cy="${acy}" r="${ar + 7}" fill="rgba(255,255,255,.92)"/>
-      ${avatarCircle(acx, acy, ar, null)}
+      ${aboutPhoto(acx, acy, ar)}
       ${ping(tx + 5, labelY - 5.5, 4.5, SYS.lime)}
       <text x="${tx + 20}" y="${labelY}" textLength="${tagW}" lengthAdjust="spacing" font-size="15" font-weight="700" letter-spacing="2.4" fill="rgba(255,255,255,.9)">${esc(tag)}</text>
       ${lines.map((l, k) => `<text x="${tx - 4}" y="${n1(firstBase + k * lh)}" font-size="${fs}" font-weight="800" letter-spacing="${n1(-fs * 0.035)}" fill="#fff">${esc(l)}</text>`).join("")}
@@ -618,7 +728,7 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
     const left = 56, right = w - 20, top = 78;
     const nW = data.weeks.length, cell = (right - left) / nW, sz = n1(cell - 3);
     // GitHub's own contribution colors, so the grid matches your real graph.
-    const pal = t.night ? ["#2A2C31", "#033A16", "#196C2E", "#2EA043", "#56D364"] : ["#EFF2F5", "#ACEEBB", "#4AC26B", "#2DA44E", "#116329"];
+    const pal = t.heat || (t.night ? ["#2A2C31", "#033A16", "#196C2E", "#2EA043", "#56D364"] : ["#EFF2F5", "#ACEEBB", "#4AC26B", "#2DA44E", "#116329"]);
     const op = pal;
     const sq = (x, y, l, s = sz) => `<rect x="${n1(x)}" y="${n1(y)}" width="${s}" height="${s}" rx="${n1(s * 0.24)}" fill="${pal[l]}"/>`;
     let cells = "", months = "", lastM = "", todayXY = null;
@@ -716,7 +826,7 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
   `, "Highlights");
 
   const style = `
-    text{font-family:${FONT}}
+    text{font-family:${t.font || FONT}}
     .ticker{animation:tick linear infinite}
     .eq{transform-box:fill-box;transform-origin:50% 100%;animation:eq .9s ease-in-out infinite alternate}
     .ring{transform-box:fill-box;transform-origin:center;animation:ring 1.8s cubic-bezier(.2,.6,.3,1) infinite}
@@ -751,19 +861,41 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
   const body = out.filter(Boolean).join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WW}" height="${HH}" viewBox="0 0 ${WW} ${HH}" role="img" aria-labelledby="t">
 <title id="t">${esc(data.name)}: ${fmt(data.total)} contributions in the last year, ${streak}-day streak</title>
-<defs>${data.avatar ? `<image id="${id("avatar")}" href="${data.avatar}" width="100" height="100" preserveAspectRatio="xMidYMid slice"/>` : ""}<filter id="${id("sh")}" x="-10%" y="-10%" width="120%" height="135%"><feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#000" flood-opacity=".08"/></filter><filter id="${id("sh2")}" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="4" dy="4" stdDeviation="6" flood-color="#000" flood-opacity=".35"/></filter></defs>
+<defs>${data.avatar && body.includes(`#${id("avatar")}"`) ? `<image id="${id("avatar")}" href="${data.avatar}" width="100" height="100" preserveAspectRatio="xMidYMid slice"/>` : ""}<filter id="${id("sh")}" x="-10%" y="-10%" width="120%" height="135%"><feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#000" flood-opacity=".08"/></filter><filter id="${id("sh2")}" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="4" dy="4" stdDeviation="6" flood-color="#000" flood-opacity=".35"/></filter></defs>
 ${t.glass ? `<defs>${wallpaper(t, id, WW, HH)}<clipPath id="${id("canvas")}"><rect width="${WW}" height="${HH}" rx="36"/></clipPath></defs>` : ""}
 <style>${style}</style>
-${t.glass ? `<g clip-path="url(#${id("canvas")})"><use href="#${id("wall")}"/><g transform="translate(${P} ${P})">${body}</g></g>` : canvas ? `<rect width="${WW}" height="${HH}" rx="36" fill="${canvas}"/><g transform="translate(${P} ${P})">${body}</g>` : body}
+${t.glass ? `<g clip-path="url(#${id("canvas")})"><use href="#${id("wall")}"/><g transform="translate(${P} ${P})">${body}</g></g>` : canvas ? `<rect width="${WW}" height="${HH}" rx="36" fill="${canvas}"/><g transform="translate(${P} ${P})">${body}</g>${t.paper ? `<filter id="${id("grain")}" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .2  0 0 0 0 .15  0 0 0 0 .08  0 0 0 .55 -.2"/></filter><rect width="${WW}" height="${HH}" rx="36" filter="url(#${id("grain")})" opacity=".35"/>` : ""}` : body}
 </svg>\n`;
 }
 
 await mkdir(path.join(root, "assets"), { recursive: true });
+let avatarPx = null;
+// Optional background-free portrait (assets/avatar-cutout.png) for the avatar-style About card.
+try { data.cutout = "data:image/png;base64," + (await readFile(path.join(root, "assets", "avatar-cutout.png"))).toString("base64"); } catch {}
+const wantFx = !ONLY || ONLY.some((o) => o.startsWith("fx-"));
+if (wantFx && data.avatar) {
+  try {
+    const [head, b64] = data.avatar.split(",");
+    const buf = Buffer.from(b64, "base64");
+    const img = head.includes("png") ? (await import("pngjs")).PNG.sync.read(buf) : (await import("jpeg-js")).default.decode(buf, { useTArray: true });
+    avatarPx = (u, v) => {
+      const x = Math.min(img.width - 1, Math.floor(u * img.width)), y = Math.min(img.height - 1, Math.floor(v * img.height));
+      let sum = 0, k = 0;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(img.height - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(img.width - 1, x + 1); xx++) {
+        const o = (yy * img.width + xx) * 4; sum += (0.3 * img.data[o] + 0.59 * img.data[o + 1] + 0.11 * img.data[o + 2]) / 255; k++;
+      }
+      return sum / k;
+    };
+  } catch (e) { console.warn("halftone preview skipped:", e.message); }
+}
 const prefix = DEMO ? "widgets-demo" : "widgets";
 const outputs = [
-  ...Object.entries(THEMES).map(([name, theme]) => [name, () => render(theme, name)]),
+  ...Object.entries(THEMES).filter(([, theme]) => !theme.paper).map(([name, theme]) => [name, () => render(theme, name)]),
   // Alternate layout, solid style. The dark one carries its own background so it also reads well on GitHub's light theme.
-  ...["light", "dark"].map((name) => [`alt-${name}`, () => render(THEMES[name], name, "alt", { canvas: name === "dark" ? "#0D1117" : null })]),
+  ...["light", "dark"].map((name) => [`alt-${name}`, () => render(THEMES[name], name, "alt", { canvas: name === "dark" ? "#0D1117" : null, photoFx: "duo-sticker" })]),
+  ["paper", () => render(THEMES.paper, "paper", "alt", { canvas: THEMES.paper.canvas })],
+  // Photo-treatment previews for the About card
+  ...["duotone", "halftone", "mono", "sticker", "toon", "duo-sticker"].map((fx) => [`fx-${fx}`, () => render(THEMES.dark, "dark", "alt", { canvas: "#0D1117", photoFx: fx })]),
 ];
 for (const [name, build] of outputs) {
   if (ONLY && !ONLY.includes(name)) continue;

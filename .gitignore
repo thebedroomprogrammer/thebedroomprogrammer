@@ -3,7 +3,9 @@ node_modules
 # Local playground: other styles, previews and the older design stay on this machine.
 .claude/
 preview.html
+photo-compare.html
 TEMPLATE.md
 scripts/generate.mjs
 assets/*
 !assets/widgets-alt-dark.svg
+!assets/avatar-cutout.png
