@@ -223,7 +223,7 @@ const ISLAND = 56, TOP = ISLAND + 20;
 const SMALL = 150, WIDE = 176;
 const rowY = [TOP, TOP + SMALL + LBL, TOP + 2 * (SMALL + LBL), TOP + 2 * (SMALL + LBL) + WIDE + LBL, TOP + 3 * (SMALL + LBL) + WIDE + LBL];
 const H = rowY[4] + SMALL + LBL - 4;
-const DOCK = 96, PROF = 190, HEAT = 214;
+const DOCK = 96, PROF = 320, HEAT = 214;
 
 const FONT = `-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'Inter', Helvetica, Arial, sans-serif`;
 const MONO = `ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace`;
@@ -577,26 +577,32 @@ function render(t, theme, layout = "main", { canvas = null } = {}) {
 
   // ===== Profile (full width, alt layout) =====
   {
-    const w = W, h = PROF, ar = 70, acx = 30 + ar + 6, acy = h / 2;
-    const tx = acx + ar + 40;
-    const name = fit(data.name, 22);
+    const w = W, h = PROF, ar = 112, acx = 36 + ar + 7, acy = h / 2;
+    const tx = acx + ar + 46;
+    const [first, ...rest] = String(data.name).trim().split(/\s+/);
+    const lines = rest.length ? [first, rest.join(" ")] : [first];
+    const longest = Math.max(...lines.map((l) => l.length));
+    const fs = Math.min(100, Math.floor((w - tx - 40) / (longest * 0.6)));
+    const lh = Math.round(fs * 1.0), cap = fs * 0.72, gapL = 32;
+    const labelY = Math.round(acy - (gapL + cap + lh * (lines.length - 1) + fs * 0.2) / 2 + 6);
+    const firstBase = labelY + gapL + cap;
     const tag = (config.tagline || "").toUpperCase(), tagW = n1(tag.length * 12.6);
     widget(...at("profile"), w, h, "url(#" + id("ph") + ")", `
       <defs>
         <linearGradient id="${id("ph")}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${t.head[0]}"/><stop offset="1" stop-color="${t.head[1]}"/></linearGradient>
-        <filter id="${id("pblur")}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="34"/></filter>
+        <filter id="${id("pblur")}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter>
       </defs>
       <g filter="url(#${id("pblur")})">
-        <circle cx="60" cy="10" r="90" fill="${t.blobs[0]}" class="float"/>
-        <circle cx="${w - 90}" cy="${h}" r="110" fill="${t.blobs[1]}" class="float" style="animation-delay:-3s"/>
-        <circle cx="${n1(w * 0.55)}" cy="0" r="80" fill="${t.blobs[2]}" class="float" style="animation-delay:-6s"/>
+        <circle cx="70" cy="20" r="120" fill="${t.blobs[0]}" class="float"/>
+        <circle cx="${w - 90}" cy="${h - 20}" r="140" fill="${t.blobs[1]}" class="float" style="animation-delay:-3s"/>
+        <circle cx="${n1(w * 0.55)}" cy="10" r="100" fill="${t.blobs[2]}" class="float" style="animation-delay:-6s"/>
       </g>
-      <g fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="1.5">${[60, 105, 150, 195].map((r) => `<circle cx="${w - 40}" cy="${h / 2}" r="${r}"/>`).join("")}</g>
-      <circle cx="${acx}" cy="${acy}" r="${ar + 6}" fill="rgba(255,255,255,.92)"/>
+      <g fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="1.5">${[80, 140, 200, 260].map((r) => `<circle cx="${w - 40}" cy="${h / 2}" r="${r}"/>`).join("")}</g>
+      <circle cx="${acx}" cy="${acy}" r="${ar + 7}" fill="rgba(255,255,255,.92)"/>
       ${avatarCircle(acx, acy, ar, null)}
-      <text x="${tx - 2}" y="${acy + 6}" font-size="48" font-weight="800" letter-spacing="-1.5" fill="#fff">${esc(name)}</text>
-      ${ping(tx + 5, acy + 32.5, 4.5, SYS.lime)}
-      <text x="${tx + 20}" y="${acy + 38}" textLength="${tagW}" lengthAdjust="spacing" font-size="15" font-weight="700" letter-spacing="2.4" fill="rgba(255,255,255,.88)">${esc(tag)}</text>
+      ${ping(tx + 5, labelY - 5.5, 4.5, SYS.lime)}
+      <text x="${tx + 20}" y="${labelY}" textLength="${tagW}" lengthAdjust="spacing" font-size="15" font-weight="700" letter-spacing="2.4" fill="rgba(255,255,255,.9)">${esc(tag)}</text>
+      ${lines.map((l, k) => `<text x="${tx - 4}" y="${n1(firstBase + k * lh)}" font-size="${fs}" font-weight="800" letter-spacing="${n1(-fs * 0.035)}" fill="#fff">${esc(l)}</text>`).join("")}
     `, "About", { clip: true, stroke: false, tint: t.head[1] });
   }
 
