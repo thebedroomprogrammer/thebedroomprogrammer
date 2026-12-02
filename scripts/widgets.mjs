@@ -257,10 +257,10 @@ const ICON = {
 function layoutFor(name) {
   const y0 = TOP, y1 = y0 + SMALL + LBL;
   if (name === "alt") {
-    const a1 = y0 + PROF + LBL, a2 = a1 + HEAT + LBL, a3 = a2 + SMALL + LBL, dock = a3 + SMALL + LBL + 8;
+    const a1 = y0 + PROF + LBL, a2 = a1 + HEAT + LBL, a3 = a2 + SMALL + LBL;
     return {
-      H: dock + DOCK + 4, repoH: SMALL, musicW: W,
-      at: { profile: [0, y0], heatmap: [0, a1], total: [0, a2], rings: [cx(1), a2], peak: [cx(2), a2], stack: [cx(3), a2], music: [0, a3], dock: [0, dock] },
+      H: a3 + SMALL + LBL - 4, repoH: SMALL, musicW: W,
+      at: { profile: [0, y0], heatmap: [0, a1], total: [0, a2], rings: [cx(1), a2], peak: [cx(2), a2], stack: [cx(3), a2], music: [0, a3] },
     };
   }
   return {
