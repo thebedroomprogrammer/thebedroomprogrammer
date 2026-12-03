@@ -524,7 +524,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null, omit
         <!-- a repeating, sine-shaped band that flows left to right without a seam: one period per cycle -->
         <linearGradient id="${id("sweep")}" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="${n1(ix)}" y1="0" x2="${n1(ix + 200)}" y2="0">
           ${[0, .125, .25, .375, .5, .625, .75, .875, 1].map((o) => { const v = Math.round(0x55 + (0xff - 0x55) * (0.5 - 0.5 * Math.cos(2 * Math.PI * o))); const h = v.toString(16).padStart(2, "0"); return `<stop offset="${o}" stop-color="#${h}${h}${h}"/>`; }).join("")}
-          <animateTransform attributeName="gradientTransform" type="translate" values="0 0;200 0" dur="2s" repeatCount="indefinite"/>
+          <animateTransform attributeName="gradientTransform" type="translate" values="0 0;200 0" dur="3.2s" repeatCount="indefinite"/>
         </linearGradient>
         <mask id="${id("sweepm")}" maskUnits="userSpaceOnUse" x="${n1(ix - 60)}" y="${n1(iy - 60)}" width="${n1(iw + 120)}" height="${ih + 120}"><rect x="${n1(ix - 60)}" y="${n1(iy - 60)}" width="${n1(iw + 120)}" height="${ih + 120}" fill="url(#${id("sweep")})"/></mask>
         <defs><image id="${id("pimg")}" href="${src}" x="${n1(ix)}" y="${n1(iy)}" width="${iw}" height="${ih}"/></defs>
