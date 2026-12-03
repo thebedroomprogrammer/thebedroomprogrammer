@@ -2,7 +2,9 @@ name: Refresh profile
 
 on:
   schedule:
-    - cron: "30 0 * * *" # every day at 06:00 IST
+    # Every 3 hours, off the hour. GitHub sometimes skips scheduled runs, so a single daily run
+    # can leave the profile stale; the next run catches up. Nothing is committed unless stats change.
+    - cron: "17 */3 * * *"
   workflow_dispatch: # "Run workflow" button in the Actions tab
   push:
     branches: [main]
