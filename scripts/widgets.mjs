@@ -429,13 +429,19 @@ function layoutFor(name) {
   };
 }
 
-function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {}) {
+let LAST_PARTS = null;
+function render(t, theme, layout = "main", { canvas = null, photoFx = null, omitParts = false } = {}) {
   const SYS = { ...SYS0, ...(t.sys || {}) };
   const LAY = layoutFor(layout);
   const at = (k) => LAY.at[k] || [null, null];
   const id = (s) => `${theme}-${s}`;
   const out = [];
   const P = t.glass ? 28 : canvas ? 24 : 0;
+  // Moving parts (heatmap squares, bars, rings, peak trace) in canvas coordinates, for the build-up video.
+  // With omitParts they are left out of the image, so the video can animate them on top of the card.
+  const PARTS = { heat: [], bars: [], rings: [], trace: null };
+  LAST_PARTS = PARTS;
+  const abs = (key, x, y) => { const [ax, ay] = at(key); return ax == null ? null : [n1(ax + P + x), n1(ay + P + y)]; };
   let gN = 0;
   const glass = (ax, ay, w, h, r, tint, alpha) => {
     const k = id(`gl${gN++}`);
@@ -504,6 +510,26 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
       const inner = photoFx === "toon" ? id("toon") : photoFx === "duo-sticker" ? id("duo2") : photoFx === "mono-sticker" ? id("mono2") : null;
       const img = `<image href="${data.cutout}" x="${ix}" y="${iy}" width="${size}" height="${size}"/>`;
       return `${photoFx === "toon" ? toon : ""}${photoFx === "duo-sticker" ? duo : ""}${photoFx === "mono-sticker" ? mono : ""}${sticker}<g filter="url(#${id("stk")})">${inner ? `<g filter="url(#${inner})">${img}</g>` : img}</g>`;
+    }
+    // Wide cutout portrait (head and full shoulders), grayscale, with a soft white glow. x is the photo's centre.
+    if (photoFx === "mono-soft" && (data.cutoutWide || data.cutout)) {
+      const src = data.cutoutWide || data.cutout, ar = data.cutoutWide ? data.cutoutWideAR : 1;
+      const ih = 242, iw = n1(ih * ar), ix = x - iw / 2, iy = 2 * y - ih + 2;
+      return `<filter id="${id("mono3")}" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.1" intercept="-.03"/><feFuncG type="linear" slope="1.1" intercept="-.03"/><feFuncB type="linear" slope="1.1" intercept="-.03"/></feComponentTransfer></filter>
+        <!-- glow on its own layer, lit by a soft band that sweeps left to right -->
+        <filter id="${id("soft")}" x="-30%" y="-25%" width="160%" height="150%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="14" result="b"/>
+          <feFlood flood-color="#FFFFFF" flood-opacity=".62"/><feComposite in2="b" operator="in"/>
+        </filter>
+        <!-- a repeating, sine-shaped band that flows left to right without a seam: one period per cycle -->
+        <linearGradient id="${id("sweep")}" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="${n1(ix)}" y1="0" x2="${n1(ix + 200)}" y2="0">
+          ${[0, .125, .25, .375, .5, .625, .75, .875, 1].map((o) => { const v = Math.round(0x55 + (0xff - 0x55) * (0.5 - 0.5 * Math.cos(2 * Math.PI * o))); const h = v.toString(16).padStart(2, "0"); return `<stop offset="${o}" stop-color="#${h}${h}${h}"/>`; }).join("")}
+          <animateTransform attributeName="gradientTransform" type="translate" values="0 0;200 0" dur="2s" repeatCount="indefinite"/>
+        </linearGradient>
+        <mask id="${id("sweepm")}" maskUnits="userSpaceOnUse" x="${n1(ix - 60)}" y="${n1(iy - 60)}" width="${n1(iw + 120)}" height="${ih + 120}"><rect x="${n1(ix - 60)}" y="${n1(iy - 60)}" width="${n1(iw + 120)}" height="${ih + 120}" fill="url(#${id("sweep")})"/></mask>
+        <defs><image id="${id("pimg")}" href="${src}" x="${n1(ix)}" y="${n1(iy)}" width="${iw}" height="${ih}"/></defs>
+        <g mask="url(#${id("sweepm")})"><g filter="url(#${id("soft")})"><use href="#${id("pimg")}"/></g></g>
+        <g filter="url(#${id("mono3")})"><use href="#${id("pimg")}"/></g>`;
     }
     if (photoFx === "halftone" && avatarPx) {
       const n = 40, step = (2 * r) / n;
@@ -649,6 +675,8 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     widget(...at("rings"), COL, SMALL, t.ringsBg || "#000000", `
       <g transform="translate(60 75)">${rings.map(([, p, c, , r], i) => {
         const C = 2 * Math.PI * r;
+        const q = abs("rings", 60, 75); if (q) PARTS.rings.push({ cx: q[0], cy: q[1], r, color: c, p: Math.max(0.02, p), w: 7.5 });
+        if (omitParts) return "";
         return `<circle r="${r}" fill="none" stroke="${c}" stroke-opacity=".2" stroke-width="7.5"/>
           <circle r="${r}" fill="none" stroke="${c}" stroke-width="7.5" stroke-linecap="round" transform="rotate(-90)" class="draw" style="--c:${n1(C)};stroke-dasharray:${n1(C)};stroke-dashoffset:${n1(C * (1 - Math.max(0.02, p)))};animation-delay:${i * 150}ms"/>`;
       }).join("")}</g>
@@ -843,8 +871,11 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
       </g>
     `, "About", { clip: true });
   } else {
-    const w = W, h = PROF, ar = 92, acx = 34 + ar + 7, acy = h / 2;
-    const tx = acx + ar + 46 + (["sticker", "toon", "duo-sticker", "mono-sticker"].includes(photoFx) ? 76 : 0);
+    const w = W, h = PROF, ar = 92, acy = h / 2;
+    const photoRight = photoFx === "mono-soft";
+    const acx = photoRight ? w - 26 - (242 * (data.cutoutWideAR || 1)) / 2 : 34 + ar + 7;
+    const tx = photoRight ? 78 : acx + ar + 46 + (["sticker", "toon", "duo-sticker", "mono-sticker"].includes(photoFx) ? 76 : 0);
+    const ringX = photoRight ? acx : w - 40;
     const [first, ...rest] = String(data.name).trim().split(/\s+/);
     const lines = rest.length ? [first, rest.join(" ")] : [first];
     const longest = Math.max(...lines.map((l) => l.length));
@@ -857,7 +888,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     const nameTop = firstBase - cap, nameBot = firstBase + (lines.length - 1) * lh + fs * 0.25, nameH = nameBot - nameTop;
     const tag = (config.tagline || "").toUpperCase();
     widget(...at("profile"), w, h, t.widget, `
-      <g fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="1.5">${[80, 140, 200, 260].map((r) => `<circle cx="${w - 40}" cy="${h / 2}" r="${r}"/>`).join("")}</g>
+      <g fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="1.5">${[80, 140, 200, 260].map((r) => `<circle cx="${ringX}" cy="${h / 2}" r="${r}"/>`).join("")}</g>
       ${aboutPhoto(acx, acy, ar)}
       ${ping(tx + 4, labelY - 4, 3.3, (t.accent || SYS.lime))}
       <text x="${tx + 15}" y="${labelY}" font-size="11" font-weight="500" letter-spacing="2.4" fill="rgba(255,255,255,.82)">${esc(tag)}</text>
@@ -885,7 +916,8 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     let cells = "", months = "", lastM = "", todayXY = null;
     data.weeks.forEach((wk, wi) => {
       const x = left + wi * cell;
-      cells += `<g class="fade" style="animation-delay:${wi * 16}ms">${wk.map((d) => sq(x, top + d.weekday * cell, d.level)).join("")}</g>`;
+      wk.forEach((d) => { const q = abs("heatmap", x, top + d.weekday * cell); if (q) PARTS.heat.push({ x: q[0], y: q[1], s: sz, rx: n1(sz * 0.24), fill: pal[d.level], level: d.level, week: wi, day: d.weekday }); });
+      if (!omitParts) cells += `<g class="fade" style="animation-delay:${wi * 16}ms">${wk.map((d) => sq(x, top + d.weekday * cell, d.level)).join("")}</g>`;
       const m = wk[0].date.slice(0, 7);
       if (m !== lastM) { if (lastM && wi < nW - 2) months += `<text x="${n1(x)}" y="${top - 10}" font-size="11.5" fill="${t.sub}">${utc(wk[0].date + "T12:00:00Z", { month: "short" })}</text>`; lastM = m; }
       if (wi === nW - 1) { const d = wk[wk.length - 1]; todayXY = [x + sz / 2, top + d.weekday * cell + sz / 2]; }
@@ -915,7 +947,7 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
       <text x="40" y="30" font-size="12.5" font-weight="700" fill="${SYS.green}">Contributions</text>
       <text x="16" y="84" font-size="46" font-weight="700" letter-spacing="-2" fill="${t.text}">${fmt(data.total)}</text>
       <text x="18" y="104" font-size="12" fill="${t.sub}">in the last year</text>
-      ${recent.map((v, i) => { const bh = Math.max(2, (v / rmax) * 18); return `<rect class="bar" style="animation-delay:${i * 40}ms" x="${n1(18 + i * bw)}" y="${n1(136 - bh)}" width="${n1(bw - 3)}" height="${n1(bh)}" rx="1.5" fill="${SYS.green}" fill-opacity="${i === recent.length - 1 ? 1 : 0.45}"/>`; }).join("")}
+      ${recent.map((v, i) => { const bh = Math.max(2, (v / rmax) * 18); const q = abs("total", 18 + i * bw, 136 - bh); if (q) PARTS.bars.push({ x: q[0], y: q[1], w: n1(bw - 3), h: n1(bh), fill: SYS.green, opacity: i === recent.length - 1 ? 1 : 0.45 }); if (omitParts) return ""; return `<rect class="bar" style="animation-delay:${i * 40}ms" x="${n1(18 + i * bw)}" y="${n1(136 - bh)}" width="${n1(bw - 3)}" height="${n1(bh)}" rx="1.5" fill="${SYS.green}" fill-opacity="${i === recent.length - 1 ? 1 : 0.45}"/>`; }).join("")}
     `, "Contributions");
   }
 
@@ -972,7 +1004,11 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null } = {
     <text x="16" y="88" font-size="50" font-weight="700" letter-spacing="-2" fill="${t.text}">${peak.count}</text>
     <text x="${n1(16 + measureText(String(peak.count), 50, { weight: 700, spacing: -2 }) + 10)}" y="88" font-size="13" font-weight="600" fill="${t.sub}">contribs</text>
     <text x="18" y="114" font-size="12" fill="${t.sub}">${utc(peak.date + "T12:00:00Z", { weekday: "long", month: "short", day: "numeric" })}</text>
-    <polyline points="${days.slice(-21).map((d, i, a) => `${n1(18 + i * ((COL - 36) / 20))},${n1(138 - (d.count / Math.max(...a.map((x) => x.count), 1)) * 12)}`).join(" ")}" fill="none" stroke="${SYS.pink}" stroke-width="1.6" stroke-linejoin="round" class="trace"/>
+    ${(() => {
+      const pts = days.slice(-21).map((d, i, a) => [n1(18 + i * ((COL - 36) / 20)), n1(138 - (d.count / Math.max(...a.map((x) => x.count), 1)) * 12)]);
+      const o = abs("peak", 0, 0); if (o) PARTS.trace = { points: pts.map(([x, y]) => [n1(x + o[0]), n1(y + o[1])]), color: SYS.pink, width: 1.6, baseline: n1(138 + o[1]) };
+      return omitParts ? "" : `<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${SYS.pink}" stroke-width="1.6" stroke-linejoin="round" class="trace"/>`;
+    })()}
   `, "Highlights");
 
   const style = `
@@ -1024,6 +1060,8 @@ if (!FONTS && process.env.REQUIRE_FONTS) { console.error("Fonts missing; keeping
 let avatarPx = null;
 // Optional background-free portrait (assets/avatar-cutout.png) for the avatar-style About card.
 try { data.cutout = "data:image/png;base64," + (await readFile(path.join(root, "assets", "avatar-cutout.png"))).toString("base64"); } catch {}
+// Wider cutout with both shoulders, used by the photo-on-the-right About card.
+try { const b = await readFile(path.join(root, "assets", "avatar-cutout-wide.png")); data.cutoutWide = "data:image/png;base64," + b.toString("base64"); data.cutoutWideAR = b.readUInt32BE(16) / b.readUInt32BE(20); } catch {}
 const wantFx = !ONLY || ONLY.some((o) => o.startsWith("fx-"));
 if (wantFx && data.avatar) {
   try {
@@ -1044,13 +1082,16 @@ const prefix = DEMO ? "widgets-demo" : "widgets";
 const outputs = [
   ...Object.entries(THEMES).filter(([, theme]) => !theme.paper).map(([name, theme]) => [name, () => render(theme, name)]),
   // Alternate layout, solid style. The dark one carries its own background so it also reads well on GitHub's light theme.
-  ...["light", "dark"].map((name) => [`alt-${name}`, () => render({ ...THEMES[name], accent: SYS0.pink, accentSoft: "#FFC2CF" }, name, "alt", { canvas: name === "dark" ? "#0D1117" : null, photoFx: "mono-sticker" })]),
+  ...["light", "dark"].map((name) => [`alt-${name}`, () => render({ ...THEMES[name], accent: SYS0.pink, accentSoft: "#FFC2CF" }, name, "alt", { canvas: name === "dark" ? "#0D1117" : null, photoFx: "mono-soft" })]),
   ["paper", () => render(THEMES.paper, "paper", "alt", { canvas: THEMES.paper.canvas })],
+  // The live design without its moving parts, plus their data, for the build-up video.
+  ["video-base", () => render({ ...THEMES.dark, accent: SYS0.pink, accentSoft: "#FFC2CF" }, "dark", "alt", { canvas: "#0D1117", photoFx: "mono-sticker", omitParts: true })],
   // Photo-treatment previews for the About card
   ...["duotone", "halftone", "mono", "sticker", "toon", "duo-sticker"].map((fx) => [`fx-${fx}`, () => render(THEMES.dark, "dark", "alt", { canvas: "#0D1117", photoFx: fx })]),
 ];
 for (const [name, build] of outputs) {
   if (ONLY && !ONLY.includes(name)) continue;
   await writeFile(path.join(root, "assets", `${prefix}-${name}.svg`), build());
+  if (name === "video-base") await writeFile(path.join(root, "assets", "video-parts.json"), JSON.stringify(LAST_PARTS));
 }
 console.log(`${prefix} · ${fmt(data.total)} contributions · streak ${streak} (longest ${longest}) · ${activeDays}/${days.length} active days · peak ${peak.count}`);
