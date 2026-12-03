@@ -19,10 +19,49 @@
     "based in India",
     "on GitHub since {since}"
   ],
-  "stack": ["TypeScript", "React", "Node.js", "Elixir", "Python", "Postgres", "AWS"],
+  "stack": [
+    "TypeScript",
+    "React",
+    "Node.js",
+    "Elixir",
+    "Python",
+    "Postgres",
+    "AWS"
+  ],
   "featuredRepos": [
     "stream-deck-agent",
     "compiler-using-hackerrank-api",
     "Lowkey-Multiplayer"
-  ]
+  ],
+  "experience": [
+    {
+      "company": "Clientjoy",
+      "role": "Software Engineer",
+      "from": "2017-07",
+      "to": "2018-01"
+    },
+    {
+      "company": "IndiaMART",
+      "role": "Software Engineer",
+      "from": "2018-01",
+      "to": "2018-06"
+    },
+    {
+      "company": "Gamezop",
+      "role": "Frontend & Tech Lead",
+      "from": "2018-06",
+      "to": "2021-12"
+    },
+    {
+      "company": "Dock",
+      "role": "Full Stack Engineer",
+      "from": "2021-12",
+      "to": null,
+      "badge": "Founding engineer"
+    }
+  ],
+  "experienceNote": "mostly startups",
+  "location": "India",
+  "locationNote": "open to the world",
+  "locationDetail": "IST · UTC+5:30 · remote-friendly"
 }

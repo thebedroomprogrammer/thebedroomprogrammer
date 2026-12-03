@@ -132,6 +132,7 @@ for (let i = days.length - 1; i >= 0; i--) {
   else if (i === days.length - 1) continue; // today isn't over yet
   else break;
 }
+const streakStart = streak ? days[days.length - streak - (days[days.length - 1].count > 0 ? 0 : 1)]?.date : null;
 let longest = 0, run = 0;
 for (const d of days) { run = d.count > 0 ? run + 1 : 0; longest = Math.max(longest, run); }
 const activeDays = days.filter((d) => d.count > 0).length;
@@ -266,7 +267,7 @@ const ISLAND = 56, TOP = ISLAND + 20;
 const SMALL = 150, WIDE = 176;
 const rowY = [TOP, TOP + SMALL + LBL, TOP + 2 * (SMALL + LBL), TOP + 2 * (SMALL + LBL) + WIDE + LBL, TOP + 3 * (SMALL + LBL) + WIDE + LBL];
 const H = rowY[4] + SMALL + LBL - 4;
-const DOCK = 96, PROF = 260, HEAT = 214;
+const DOCK = 96, PROF = 260, HEAT = 214, CAREER = 170;
 
 const FONT = `-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'Inter', Helvetica, Arial, sans-serif`;
 const MONO = `ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace`;
@@ -417,10 +418,10 @@ function layoutFor(name) {
   const y0 = TOP, y1 = y0 + SMALL + LBL;
   if (name === "alt") {
     // no widget labels in this layout, so rows are spaced like the columns
-    const a1 = y0 + PROF + G, a2 = a1 + HEAT + G, a3 = a2 + SMALL + G;
+    const ac = y0 + PROF + G, a1 = ac + CAREER + G, a2 = a1 + HEAT + G, a3 = a2 + SMALL + G;
     return {
       H: a3 + SMALL, repoH: SMALL, musicW: W, noLabels: true,
-      at: { profile: [0, y0], heatmap: [0, a1], total: [0, a2], rings: [cx(1), a2], peak: [cx(2), a2], stack: [cx(3), a2], music: [0, a3] },
+      at: { profile: [0, y0], heatmap: [0, a1], career: [0, ac], total: [0, a2], peak: [cx(1), a2], streak: [cx(2), a2], location: [cx(3), a2], music: [0, a3] },
     };
   }
   return {
@@ -430,7 +431,7 @@ function layoutFor(name) {
 }
 
 let LAST_PARTS = null;
-function render(t, theme, layout = "main", { canvas = null, photoFx = null, omitParts = false } = {}) {
+function render(t, theme, layout = "main", { canvas = null, photoFx = null, omitParts = false, career = "timeline", locColor = null } = {}) {
   const SYS = { ...SYS0, ...(t.sys || {}) };
   const LAY = layoutFor(layout);
   const at = (k) => LAY.at[k] || [null, null];
@@ -938,6 +939,103 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null, omit
     `, "GitHub activity");
   }
 
+  // ===== Career timeline (full width, alt layout) =====
+  if (LAY.at.career && (config.experience || []).length) {
+    const w = W, h = CAREER, jobs = config.experience;
+    const left = 44, colW = (w - 2 * left) / jobs.length, lineY = 92;
+    const now = new Date();
+    const [fy, fm] = jobs[0].from.split("-").map(Number);
+    const years = Math.floor((now.getUTCFullYear() * 12 + now.getUTCMonth() + 1 - (fy * 12 + fm)) / 12);
+    const yr = (d) => (d ? d.slice(0, 4) : "Now");
+    const range = (j) => (yr(j.from) === yr(j.to) ? yr(j.from) : `${yr(j.from)} – ${yr(j.to)}`);
+    const accent = t.accent || SYS.pink;
+    const stops = jobs.map((j, i) => {
+      const x = left + i * colW, cur = !j.to;
+      return `<g class="fade" style="animation-delay:${200 + i * 140}ms">
+        <text x="${n1(x - 6)}" y="${lineY - 18}" font-size="11.5" font-weight="500" letter-spacing=".4" fill="${cur ? accent : t.sub}">${esc(range(j))}</text>
+        ${cur ? ping(x, lineY, 5, accent) : `<circle cx="${n1(x)}" cy="${lineY}" r="5" fill="${t.widget}" stroke="rgba(255,255,255,.55)" stroke-width="2"/>`}
+        <text x="${n1(x - 6)}" y="${lineY + 34}" font-size="17" font-weight="600" fill="${t.text}">${esc(j.company)}</text>
+        <text x="${n1(x - 6)}" y="${lineY + 54}" font-size="12.5" fill="${t.sub}">${esc(j.role)}</text>
+      </g>`;
+    }).join("");
+    const lastX = left + (jobs.length - 1) * colW;
+    const months = (j) => { const [a, b] = j.from.split("-").map(Number); const e = j.to ? j.to.split("-").map(Number) : [now.getUTCFullYear(), now.getUTCMonth() + 1]; return Math.max(1, e[0] * 12 + e[1] - (a * 12 + b)); };
+    const dur = (m) => (m < 12 ? `${m} mo` : `${n1(Math.round((m / 12) * 2) / 2)} yrs`);
+    const SERIF = `'Instrument Serif', 'Iowan Old Style', Georgia, serif`;
+    const head = `<g transform="translate(29 31)">${ICON.case(accent)}</g>
+      <text x="46" y="36" font-size="16" font-weight="700" fill="${t.text}">Experience</text>
+      <text x="${w - 20}" y="36" text-anchor="end" font-size="12.5" fill="${t.sub}"><tspan font-weight="700" fill="${t.text}">${years}+ years</tspan>${config.experienceNote ? ` · ${esc(config.experienceNote)}` : ""}</text>`;
+    let body;
+    if (career === "bar") {
+      // Storage-bar style: one track, each job sized by time spent (with a floor so short stints stay readable).
+      const tx0 = 20, tw = w - 40, gap = 4, minW = 112, ty = 62, th = 46;
+      const ms = jobs.map(months), total = ms.reduce((a, b) => a + b, 0);
+      let ws = ms.map((m) => (m / total) * (tw - gap * (jobs.length - 1)));
+      const short = ws.map((x) => x < minW), fixed = short.filter(Boolean).length * minW;
+      const rest = ms.reduce((a, m, i) => a + (short[i] ? 0 : m), 0);
+      ws = ms.map((m, i) => (short[i] ? minW : (m / rest) * (tw - gap * (jobs.length - 1) - fixed)));
+      const fills = ["#2A2C31", "#34363C", "#5A1F33", accent];
+      let x = tx0;
+      body = jobs.map((j, i) => {
+        const cur = !j.to, bw = ws[i], f = cur ? accent : fills[Math.min(i, fills.length - 2)];
+        const g = `<g class="fade" style="animation-delay:${150 + i * 120}ms">
+          <rect x="${n1(x)}" y="${ty}" width="${n1(bw)}" height="${th}" rx="${i === 0 || i === jobs.length - 1 ? 14 : 5}" fill="${f}"/>
+          ${cur ? `<rect x="${n1(x)}" y="${ty}" width="${n1(bw)}" height="${th}" rx="14" fill="url(#${id("barSheen")})"/>` : ""}
+          <text x="${n1(x + 14)}" y="${ty + 29}" font-size="15" font-weight="600" fill="#FFFFFF">${esc(j.company)}</text>
+          <text x="${n1(x + 2)}" y="${ty + th + 24}" font-size="12.5" font-weight="600" fill="${cur ? accent : t.text}">${esc(range(j))}<tspan font-weight="400" fill="${t.sub}">  ·  ${dur(ms[i])}</tspan></text>
+          <text x="${n1(x + 2)}" y="${ty + th + 43}" font-size="12" fill="${t.sub}">${esc(j.role)}</text>
+        </g>`;
+        x += bw + gap;
+        return g;
+      }).join("");
+      body = `<linearGradient id="${id("barSheen")}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        <animate attributeName="x1" values="-1;1" dur="3.2s" repeatCount="indefinite"/><animate attributeName="x2" values="0;2" dur="3.2s" repeatCount="indefinite"/></linearGradient>${head}${body}`;
+    } else if (career === "git") {
+      // Git graph: career as commits on main, a feature branch for the Gamezop promotion, HEAD on the current job.
+      const y = 104, xs = jobs.map((_, i) => left + 10 + i * colW);
+      const gi = jobs.findIndex((j) => /&|lead/i.test(j.role));
+      const bx0 = gi >= 0 ? xs[gi] : 0, bx1 = gi >= 0 ? xs[gi] + colW * 0.5 : 0, by = y - 21;
+      const pill = (x, yy, label, on) => { const pw = measureText(label, 12, { weight: 600 }) + 20; return `<rect x="${n1(x - 6)}" y="${yy - 15}" width="${n1(pw)}" height="22" rx="11" fill="${on ? accent : "none"}" stroke="${on ? accent : "rgba(255,255,255,.35)"}" stroke-width="1.5"/><text x="${n1(x + 4)}" y="${yy}" font-size="12" font-weight="600" fill="${on ? "#FFFFFF" : t.text}">${esc(label)}</text>`; };
+      body = `${head}
+        <line x1="${left - 14}" y1="${y}" x2="${n1(xs[xs.length - 1])}" y2="${y}" stroke="rgba(255,255,255,.22)" stroke-width="2.5"/>
+        <line x1="${n1(xs[xs.length - 1])}" y1="${y}" x2="${w - 20}" y2="${y}" stroke="url(#${id("cTail")})" stroke-width="2.5" stroke-dasharray="2 6" stroke-linecap="round"/>
+        ${gi >= 0 ? `<path d="M${n1(bx0)} ${y} C${n1(bx0 + 30)} ${y} ${n1(bx0 + 20)} ${by} ${n1(bx0 + 50)} ${by} H${n1(bx1)} C${n1(bx1 + 30)} ${by} ${n1(bx1 + 20)} ${y} ${n1(bx1 + 50)} ${y}" fill="none" stroke="${accent}" stroke-opacity=".7" stroke-width="2"/>
+          <circle cx="${n1(bx1)}" cy="${by}" r="4.5" fill="${t.widget}" stroke="${accent}" stroke-width="2"/>
+          ` : ""}
+        ${jobs.map((j, i) => { const cur = !j.to, x = xs[i]; return `<g class="fade" style="animation-delay:${200 + i * 140}ms">
+          ${cur ? ping(x, y, 6, accent) : `<circle cx="${n1(x)}" cy="${y}" r="6" fill="${t.widget}" stroke="#FFFFFF" stroke-opacity=".8" stroke-width="2.5"/>`}
+          ${pill(x, 67, cur ? `HEAD · ${j.company}` : j.company, cur)}
+          <text x="${n1(x - 6)}" y="${y + 30}" font-size="12.5" font-weight="600" fill="${cur ? accent : t.text}">${esc(range(j))}</text>
+          <text x="${n1(x - 6)}" y="${y + 49}" font-size="12" fill="${t.sub}">${esc(j.role)}</text></g>`; }).join("")}`;
+    } else if (career === "editorial") {
+      // Editorial: a big serif "9 years" on the left, a quiet list of roles on the right.
+      const lx = 40, rx = 330, rowH = 31, r0 = 44;
+      body = `
+        <text x="${lx}" y="36" font-size="11" font-weight="500" letter-spacing="2.4" fill="rgba(255,255,255,.7)">EXPERIENCE</text>
+        <text x="${lx - 3}" y="101" style="font-family:${SERIF}" font-style="italic" font-size="68" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round">${years}+ years</text>
+        <text x="${lx}" y="138" font-size="14" fill="${t.sub}">building products, ${esc(config.experienceNote || "end to end")}</text>
+        <line x1="${rx - 34}" y1="30" x2="${rx - 34}" y2="${h - 30}" stroke="rgba(255,255,255,.1)" stroke-width="1.5"/>
+        <line x1="${rx - 2}" y1="${r0 - 4.5}" x2="${rx - 2}" y2="${r0 + (jobs.length - 1) * rowH - 4.5}" stroke="rgba(255,255,255,.2)" stroke-width="1.5"/>
+        <line x1="${rx - 2}" y1="${r0 - 4.5}" x2="${rx - 2}" y2="${r0 + rowH * 0.6}" stroke="url(#${id("cDrop")})" stroke-width="1.5"/>
+        <linearGradient id="${id("cDrop")}" gradientUnits="userSpaceOnUse" x1="0" y1="${r0 - 4.5}" x2="0" y2="${r0 + rowH * 0.6}"><stop offset="0" stop-color="${accent}"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></linearGradient>
+        ${jobs.slice().reverse().map((j, k) => { const cur = !j.to, yy = r0 + k * rowH; return `<g class="fade" style="animation-delay:${200 + k * 120}ms">
+          ${cur ? ping(rx - 2, yy - 4.5, 3.5, accent) : `<circle cx="${rx - 2}" cy="${yy - 4.5}" r="3.5" fill="${t.widget}" stroke="rgba(255,255,255,.5)" stroke-width="1.5"/>`}
+          <text x="${rx + 14}" y="${yy}" font-size="15.5" font-weight="600" fill="${t.text}">${esc(j.company)}</text>
+          ${j.badge ? `<text x="${n1(rx + 14 + measureText(j.company, 15.5, { weight: 600 }) + 4)}" y="${yy - 8}" font-size="9.5" font-weight="500" letter-spacing=".2" fill="${accent}">${esc(j.badge)}</text>` : ""}
+          <text x="${rx + 178}" y="${yy}" font-size="13" fill="${t.sub}">${esc(j.role)}</text>
+          <text x="${w - 30}" y="${yy}" text-anchor="end" font-size="13" font-weight="${cur ? 600 : 500}" fill="${cur ? accent : t.sub}">${esc(range(j))}</text></g>`; }).join("")}`;
+    } else {
+      body = `${head}
+      <line x1="${left}" y1="${lineY}" x2="${n1(lastX)}" y2="${lineY}" stroke="rgba(255,255,255,.18)" stroke-width="2"/>
+      <line x1="${n1(lastX)}" y1="${lineY}" x2="${w - 20}" y2="${lineY}" stroke="url(#${id("cTail")})" stroke-width="2"/>
+      ${stops}`;
+    }
+    widget(...at("career"), w, h, t.widget, `
+      <linearGradient id="${id("cTail")}" gradientUnits="userSpaceOnUse" x1="${n1(lastX)}" y1="0" x2="${w - 20}" y2="0"><stop offset="0" stop-color="${accent}"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></linearGradient>
+      ${body}
+    `, "Experience", { clip: true });
+  }
+
   // ===== Contributions total (1x1, alt layout) =====
   {
     const recent = data.weeks.slice(-12).map((wk) => wk.reduce((a, d) => a + d.count, 0));
@@ -1011,6 +1109,31 @@ function render(t, theme, layout = "main", { canvas = null, photoFx = null, omit
     })()}
   `, "Highlights");
 
+  // ===== Streak (1x1, alt layout): plain, like Peak day =====
+  if (LAY.at.streak) {
+    const best = streak >= longest && streak > 0;
+    widget(...at("streak"), COL, SMALL, t.widget, `
+      <g transform="translate(26 26)">${ICON.bolt(SYS.orange)}</g>
+      <text x="40" y="30" font-size="13" font-weight="700" fill="${SYS.orange}">Streak</text>
+      <text x="16" y="88" font-size="50" font-weight="700" letter-spacing="-2" fill="${t.text}">${streak}</text>
+      <text x="${n1(16 + measureText(String(streak), 50, { weight: 700, spacing: -2 }) + 10)}" y="88" font-size="13" font-weight="600" fill="${t.sub}">${streak === 1 ? "day" : "days"}</text>
+      <text x="18" y="114" font-size="12" fill="${t.sub}">${streakStart ? `every day since ${utc(streakStart + "T12:00:00Z", { month: "short", day: "numeric" })}` : "starting fresh"}</text>
+      <text x="18" y="134" font-size="12" fill="${best ? SYS.orange : t.sub}">${best ? "longest ever" : `longest ${longest} days`}</text>
+    `, "Streak");
+  }
+
+  // ===== Based in (1x1, alt layout) =====
+  if (LAY.at.location && config.location) {
+    const SERIF = `'Instrument Serif', 'Iowan Old Style', Georgia, serif`;
+    widget(...at("location"), COL, SMALL, t.widget, `
+      <g transform="translate(26 26) scale(.8)"><g>${ICON.globe(locColor || "#BF5AF2")}<animateTransform attributeName="transform" type="rotate" values="0;10;0;-10;0" dur="6s" repeatCount="indefinite"/></g></g>
+      <text x="40" y="30" font-size="13" font-weight="700" fill="${locColor || "#BF5AF2"}">Based in</text>
+      <text x="15" y="86" style="font-family:${SERIF}" font-style="italic" font-size="44" fill="${t.text}" stroke="${t.text}" stroke-width=".6">${esc(config.location)}</text>
+      ${config.locationNote ? `<text x="18" y="112" font-size="13.5" fill="rgba(255,255,255,.72)">${esc(config.locationNote)}</text>` : ""}
+      ${config.locationDetail ? `<text x="18" y="132" font-size="11" fill="${t.sub}">${esc(config.locationDetail)}</text>` : ""}
+    `, "Based in");
+  }
+
   const style = `
     text{font-family:${t.font || FONT}}
     .ticker{animation:tick linear infinite}
@@ -1082,7 +1205,9 @@ const prefix = DEMO ? "widgets-demo" : "widgets";
 const outputs = [
   ...Object.entries(THEMES).filter(([, theme]) => !theme.paper).map(([name, theme]) => [name, () => render(theme, name)]),
   // Alternate layout, solid style. The dark one carries its own background so it also reads well on GitHub's light theme.
-  ...["light", "dark"].map((name) => [`alt-${name}`, () => render({ ...THEMES[name], accent: SYS0.pink, accentSoft: "#FFC2CF" }, name, "alt", { canvas: name === "dark" ? "#0D1117" : null, photoFx: "mono-soft" })]),
+  ...["light", "dark"].map((name) => [`alt-${name}`, () => render({ ...THEMES[name], accent: SYS0.pink, accentSoft: "#FFC2CF" }, name, "alt", { canvas: name === "dark" ? "#0D1117" : null, photoFx: "mono-soft", career: "editorial" })]),
+  // Experience card style previews
+  ...["bar", "git", "editorial"].map((c) => [`exp-${c}`, () => render({ ...THEMES.dark, accent: SYS0.pink, accentSoft: "#FFC2CF" }, "dark", "alt", { canvas: "#0D1117", photoFx: "mono-soft", career: c })]),
   ["paper", () => render(THEMES.paper, "paper", "alt", { canvas: THEMES.paper.canvas })],
   // The live design without its moving parts, plus their data, for the build-up video.
   ["video-base", () => render({ ...THEMES.dark, accent: SYS0.pink, accentSoft: "#FFC2CF" }, "dark", "alt", { canvas: "#0D1117", photoFx: "mono-sticker", omitParts: true })],
